@@ -23,6 +23,7 @@ import {
   type Building,
   type ShadowPart,
 } from './berlinData'
+import { fetchHourlyWeather, getWeatherForHour, type HourlyWeather } from './weather'
 import './App.css'
 
 maplibregl.setWorkerUrl(mapLibreWorkerUrl)
@@ -156,8 +157,15 @@ function App() {
   const map = useRef<maplibregl.Map | null>(null)
   const popup = useRef<maplibregl.Popup | null>(null)
   const hoverPopup = useRef<maplibregl.Popup | null>(null)
+  const weatherMarker = useRef<maplibregl.Marker | null>(null)
   const [dateValue, setDateValue] = useState(() => new Date().toISOString().slice(0, 10))
   const [minuteValue, setMinuteValue] = useState(12 * 60)
+  const [weatherLocation, setWeatherLocation] = useState<Position>(MAP_INITIAL_CENTER)
+  const [weatherResult, setWeatherResult] = useState<{
+    key: string
+    status: 'ready' | 'error'
+    forecast: HourlyWeather[]
+  } | null>(null)
   const [selectedBuilding, setSelectedBuilding] = useState<Building | null>(null)
   const [buildings, setBuildings] = useState<Building[]>([])
   const [shadowParts, setShadowParts] = useState<ShadowPart[]>([])
@@ -180,10 +188,33 @@ function App() {
     return date
   }, [dateValue, minuteValue])
   const selectedDateRef = useRef(selectedDate)
+  const weatherRequest = useMemo(() => ({
+    latitude: weatherLocation[1],
+    longitude: weatherLocation[0],
+  }), [weatherLocation])
+  const weatherRequestKey = `${weatherRequest.latitude},${weatherRequest.longitude}`
 
   useEffect(() => {
     selectedDateRef.current = selectedDate
   }, [selectedDate])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetchHourlyWeather(weatherRequest.latitude, weatherRequest.longitude, controller.signal)
+      .then((forecast) => {
+        setWeatherResult({ key: weatherRequestKey, status: 'ready', forecast })
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return
+        console.error(error)
+        setWeatherResult({ key: weatherRequestKey, status: 'error', forecast: [] })
+      })
+    return () => controller.abort()
+  }, [weatherRequest, weatherRequestKey])
+
+  useEffect(() => {
+    weatherMarker.current?.setLngLat(weatherLocation)
+  }, [weatherLocation])
 
   const sun = useMemo(
     () => SunCalc.getPosition(selectedDate, MAP_FOCUS[1], MAP_FOCUS[0]),
@@ -280,6 +311,9 @@ function App() {
         mapInstance.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right')
 
         mapInstance.on('load', () => {
+          weatherMarker.current = new maplibregl.Marker({ color: '#478b58', scale: 0.8 })
+            .setLngLat(MAP_INITIAL_CENTER)
+            .addTo(mapInstance)
           mapInstance.addSource('neighborhoods', {
             type: 'geojson',
             data: neighborhoods,
@@ -474,6 +508,9 @@ function App() {
               .setDOMContent(makeBuildingPopupContent(building))
               .addTo(mapInstance)
           })
+          mapInstance.on('click', (event) => {
+            setWeatherLocation([event.lngLat.lng, event.lngLat.lat])
+          })
 
           mapInstance.on('moveend', () => {
             void loadForViewport()
@@ -497,6 +534,8 @@ function App() {
       buildingRequest?.abort()
       popup.current?.remove()
       hoverPopup.current?.remove()
+      weatherMarker.current?.remove()
+      weatherMarker.current = null
       nextMap?.remove()
       map.current = null
       reloadBuildingData.current = null
@@ -546,6 +585,21 @@ function App() {
     outside: 'Outside Berlin coverage',
     error: 'Building data unavailable',
   }[dataStatus]
+  const weatherAtSelectedTime = getWeatherForHour(
+    weatherResult?.key === weatherRequestKey ? weatherResult.forecast : [],
+    dateValue,
+    Math.round(minuteValue / 60),
+  )
+  const weatherStatus = weatherResult?.key === weatherRequestKey
+    ? weatherResult.status
+    : 'loading'
+  const weatherSummary = weatherStatus === 'loading'
+    ? 'Loading forecast…'
+    : weatherStatus === 'error'
+      ? 'Forecast unavailable'
+      : weatherAtSelectedTime
+        ? `${weatherAtSelectedTime.cloudCover ?? '—'}% cloud · ${weatherAtSelectedTime.directRadiation === null ? '—' : Math.round(weatherAtSelectedTime.directRadiation)} W/m² direct radiation`
+        : 'No forecast for this date'
 
   return (
     <main className="app-shell">
@@ -618,6 +672,13 @@ function App() {
               <span>Azimuth {sunAzimuth.toFixed(0)}°</span>
             </div>
           </div>
+          <div className="weather-summary" aria-live="polite">
+            <div>
+              <strong>Weather at pin</strong>
+              <span>{weatherSummary}</span>
+            </div>
+            <small>Click the map to move the pin · nearest hour · Open-Meteo</small>
+          </div>
           <div className="preset-row">
             <button type="button" onClick={setToNow}>Now</button>
             <button type="button" onClick={setToNoon}>Noon</button>
@@ -639,7 +700,7 @@ function App() {
 
       <footer>
         <span>2D extrusions from measured height sections</span>
-        <span>No terrain, clouds, trees, or roof detail</span>
+        <span>Regional cloud forecast · no trees or roof detail</span>
         <span>Official Berlin WFS · shadow buffer adapts to sun height (250–2,000 m)</span>
       </footer>
     </main>

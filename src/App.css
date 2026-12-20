@@ -240,6 +240,31 @@
   font-variant-numeric: tabular-nums;
 }
 
+.weather-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin-top: 9px;
+  color: #777064;
+  font-size: 11px;
+}
+
+.weather-summary div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.weather-summary strong {
+  color: #3e403f;
+}
+
+.weather-summary small {
+  color: #989184;
+  font-size: 10px;
+}
+
 .preset-row {
   display: grid;
   grid-template-columns: 52px 52px 1fr;
@@ -352,6 +377,12 @@ footer span + span::before {
 
   .time-summary {
     align-items: flex-start;
+  }
+
+  .weather-summary {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 3px;
   }
 
   .sun-values {

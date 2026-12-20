@@ -15,6 +15,8 @@ npm run dev
 
 Die Karte deckt sämtliche 97 amtlichen Berliner Ortsteile ab. Sie startet am AOK-Gebäude in der Rosenthaler Straße mit sichtbaren Gebäudedetails und Schatten; alle Berliner Bereiche sind durch Verschieben und Zoomen erreichbar. Die Ortsteilgrenzen werden als GeoJSON mitgeliefert, Gebäudegrundrisse und Höhen-Teilflächen live aus den Berliner WFS-Diensten geladen. Der frühere AOK-Ausschnitt bleibt als Regressionstest für die Schattenberechnung erhalten.
 
+Ein Kartenklick setzt den Wetter-Prüfpunkt. Für diesen Punkt zeigt Open-Meteo stündliche Bewölkung und direkte Einstrahlung für gestern und die kommenden sieben Tage; die Werte ergänzen die geometrische Schattenansicht, sind aber keine Garantie für tatsächliche Sonne am Boden. Beim Abruf werden die Koordinaten an Open-Meteo übermittelt.
+
 ## Datenabdeckung
 
 - Ortsteilgrenzen: [ALKIS Berlin Ortsteile](https://gdi.berlin.de/services/wfs/alkis_ortsteile), Layer `alkis_ortsteile:ortsteile`
@@ -45,9 +47,9 @@ Die Schattenflächen haben eine einheitliche dunkle Darstellung, damit sich Übe
 
 ## Grenzen
 
-Die Karte zeigt ausschließlich geometrische Schatten:
+Die Karte zeigt geometrische Schatten und eine separate, stündliche Wetterprognose:
 
-- keine Wolken oder Wettervorhersage
+- Wetterdaten sind eine regionale Prognose, keine Garantie für tatsächliche Sonne am markierten Ort
 - keine Baumkronen oder Balkone
 - keine genaue Geländehöhe
 - keine Aussage über gefühlte Temperatur oder Aufenthaltsqualität
