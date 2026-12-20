@@ -108,22 +108,86 @@ function getVenueProperties(feature: maplibregl.MapGeoJSONFeature): VenuePropert
   }
 }
 
+function appendVenuePopupDetail(container: HTMLElement, label: string, value: string) {
+  if (!value) return
+  const row = document.createElement('div')
+  row.className = 'venue-popup-detail'
+  const name = document.createElement('span')
+  name.className = 'venue-popup-detail-label'
+  name.textContent = label
+  const detail = document.createElement('span')
+  detail.textContent = value
+  row.append(name, detail)
+  container.append(row)
+}
+
 function makeVenuePopupContent(
   venue: VenueProperties,
+  position: Position,
   sunStatus: CafeSunStatus,
 ) {
   const content = document.createElement('div')
+  content.className = 'venue-popup'
   const name = document.createElement('strong')
+  name.className = 'venue-popup-name'
   name.textContent = venue.name
-  const verdict = document.createElement('div')
-  verdict.textContent = getCafeSunStatusLabel(sunStatus)
-  const seating = document.createElement('div')
-  seating.textContent = venue.outdoor_seating === 'yes'
-    ? 'Outdoor seating confirmed'
+  const heading = document.createElement('div')
+  heading.className = 'venue-popup-heading'
+  const kind = document.createElement('span')
+  kind.textContent = venue.venue_type === 'cafe' ? 'Cafe' : 'Restaurant'
+  const sun = document.createElement('span')
+  sun.className = 'venue-popup-sun'
+  sun.textContent = getCafeSunStatusLabel(sunStatus)
+  heading.append(kind, sun)
+  content.append(name, heading)
+
+  const seating = venue.outdoor_seating === 'yes'
+    ? 'Outdoor seating'
     : venue.outdoor_seating === 'no'
-      ? 'Outdoor seating unknown'
-      : 'Outdoor seating unknown'
-  content.append(name, verdict, seating)
+      ? 'No outdoor seating'
+      : 'Outdoor seating info unavailable'
+  appendVenuePopupDetail(content, 'Seating', seating)
+  appendVenuePopupDetail(content, 'Address', venue.address)
+  appendVenuePopupDetail(content, 'Cuisine', venue.cuisine)
+  appendVenuePopupDetail(content, 'Hours', venue.opening_hours)
+
+  if (venue.website) {
+    try {
+      const website = new URL(
+        /^https?:\/\//i.test(venue.website) ? venue.website : `https://${venue.website}`,
+      )
+      if (website.protocol === 'http:' || website.protocol === 'https:') {
+        const websiteLink = document.createElement('a')
+        websiteLink.className = 'venue-popup-link'
+        websiteLink.href = website.href
+        websiteLink.target = '_blank'
+        websiteLink.rel = 'noopener noreferrer'
+        websiteLink.textContent = 'Visit website'
+        content.append(websiteLink)
+      }
+    } catch {
+      // Ignore malformed website tags in source data.
+    }
+  }
+
+  const mapsUrl = new URL('https://www.google.com/maps/search/')
+  mapsUrl.searchParams.set('api', '1')
+  mapsUrl.searchParams.set(
+    'query',
+    `${venue.name} ${venue.address} (${position[1]}, ${position[0]})`,
+  )
+  const mapsLink = document.createElement('a')
+  mapsLink.className = 'venue-popup-link venue-popup-maps-link'
+  mapsLink.href = mapsUrl.href
+  mapsLink.target = '_blank'
+  mapsLink.rel = 'noopener noreferrer'
+  mapsLink.textContent = 'Google Maps · ratings & reviews'
+  content.append(mapsLink)
+
+  const attribution = document.createElement('small')
+  attribution.className = 'venue-popup-attribution'
+  attribution.textContent = 'Place details from OpenStreetMap'
+  content.append(attribution)
   return content
 }
 
@@ -1274,6 +1338,7 @@ function App() {
       .setLngLat(selectedVenue.position)
       .setDOMContent(makeVenuePopupContent(
         selectedVenue.properties,
+        selectedVenue.position,
         selectedVenueStatus,
       ))
       .addTo(map.current)
