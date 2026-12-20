@@ -28,6 +28,26 @@
   min-width: 0;
 }
 
+.venue-type-filter {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #777064;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.venue-type-filter select {
+  min-width: 116px;
+  border: 1px solid #d9d4c9;
+  border-radius: 999px;
+  background: #fffdf8;
+  color: #30302d;
+  padding: 7px 24px 7px 10px;
+  font: inherit;
+}
+
 .map-status {
   overflow: hidden;
   max-width: min(250px, 32vw);
@@ -139,6 +159,44 @@
   inset: 0;
 }
 
+.view-mode-button {
+  position: absolute;
+  z-index: 5;
+  top: 12px;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  border: 1px solid rgba(83, 76, 61, 0.18);
+  border-radius: 10px;
+  background: rgba(255, 253, 248, 0.96);
+  box-shadow: 0 8px 24px rgba(52, 48, 39, 0.14);
+  color: #3e403f;
+  padding: 0 11px 0 7px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 800;
+  backdrop-filter: blur(10px);
+}
+
+.view-mode-button:hover {
+  border-color: #b59a67;
+  background: #fff;
+}
+
+.view-mode-icon {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 7px;
+  background: #e9aa36;
+  color: #fffdf8;
+  font-size: 10px;
+  line-height: 1;
+}
+
 .control-card {
   position: absolute;
   bottom: 20px;
@@ -242,7 +300,7 @@
   vertical-align: -1px;
 }
 
-.cafe-controls {
+.venue-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -252,7 +310,7 @@
   font-size: 11px;
 }
 
-.cafe-controls label {
+.venue-controls label {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -261,18 +319,18 @@
   font-weight: 700;
 }
 
-.cafe-controls input {
+.venue-controls input {
   margin: 0;
   accent-color: #478b58;
 }
 
-.cafe-controls small {
+.venue-controls small {
   margin-left: auto;
   color: #989184;
   font-size: 10px;
 }
 
-.cafe-controls a {
+.venue-controls a {
   color: inherit;
 }
 
@@ -332,6 +390,7 @@ footer span + span::before {
   }
 
   .topbar {
+    gap: 8px;
     padding: 10px 14px;
   }
 
@@ -340,13 +399,24 @@ footer span + span::before {
   }
 
   .map-status {
-    max-width: 30vw;
+    max-width: 20vw;
     font-size: 9px;
   }
 
+  .venue-type-filter {
+    gap: 4px;
+    font-size: 9px;
+  }
+
+  .venue-type-filter select {
+    min-width: 96px;
+    padding: 6px 18px 6px 7px;
+    font-size: 10px;
+  }
+
   .sun-indicator {
-    width: min(190px, 31vw);
-    min-width: 110px;
+    width: min(160px, 30vw);
+    min-width: 92px;
     gap: 4px;
   }
 
@@ -367,9 +437,7 @@ footer span + span::before {
   }
 
   .status-pill {
-    font-size: 11px;
-    gap: 6px;
-    padding: 6px 8px;
+    display: none;
   }
 
   .control-card {
@@ -390,13 +458,13 @@ footer span + span::before {
     gap: 3px;
   }
 
-  .cafe-controls {
+  .venue-controls {
     flex-wrap: wrap;
     column-gap: 10px;
     row-gap: 4px;
   }
 
-  .cafe-controls small {
+  .venue-controls small {
     width: 100%;
     margin-left: 0;
   }

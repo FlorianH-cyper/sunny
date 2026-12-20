@@ -8,6 +8,11 @@ export type CafeSunStatus =
   | 'unknown'
   | 'not-sunny'
 
+export type CafeSunEstimate = {
+  status: CafeSunStatus
+  sampledNearby: number
+}
+
 type Bounds = {
   west: number
   south: number
@@ -18,6 +23,17 @@ type Bounds = {
 type IndexedPolygon = {
   bounds: Bounds
   rings: Position[][]
+}
+
+const OUTDOOR_SAMPLE_RADII_METERS = [5, 10, 15, 20]
+const OUTDOOR_SAMPLE_COUNT = 16
+const MIN_OUTDOOR_SAMPLE_COUNT = 4
+const EARTH_RADIUS_METERS = 6378137
+const SUNNY_SAMPLE_RATIO = 0.7
+const CAFE_SUN_MARKER_COLORS: Record<CafeSunStatus, string> = {
+  'likely-sunny': '#e9aa36',
+  unknown: '#92979b',
+  'not-sunny': '#171717',
 }
 
 function getRingBounds(ring: Position[]): Bounds {
@@ -114,10 +130,83 @@ export function getCafeSunStatus(
   return 'unknown'
 }
 
+function offsetPosition(position: Position, bearing: number, distanceMeters: number): Position {
+  const latitudeRadians = position[1] * Math.PI / 180
+  const bearingRadians = bearing * Math.PI / 180
+  const eastMeters = Math.sin(bearingRadians) * distanceMeters
+  const northMeters = Math.cos(bearingRadians) * distanceMeters
+  return [
+    position[0] + eastMeters / (EARTH_RADIUS_METERS * Math.cos(latitudeRadians)) * 180 / Math.PI,
+    position[1] + northMeters / EARTH_RADIUS_METERS * 180 / Math.PI,
+  ]
+}
+
+function getNearbyOutdoorSamples(
+  position: Position,
+  isInsideBuilding: (point: Position) => boolean,
+) {
+  let bestSamples: Position[] = []
+  for (const radius of OUTDOOR_SAMPLE_RADII_METERS) {
+    const samples = Array.from({ length: OUTDOOR_SAMPLE_COUNT }, (_, index) =>
+      offsetPosition(position, index * 360 / OUTDOOR_SAMPLE_COUNT, radius),
+    ).filter((point) => !isInsideBuilding(point))
+
+    if (samples.length >= MIN_OUTDOOR_SAMPLE_COUNT) return samples
+    if (samples.length > bestSamples.length) bestSamples = samples
+  }
+  return bestSamples.length >= MIN_OUTDOOR_SAMPLE_COUNT ? bestSamples : []
+}
+
+export function getNearbyCafeSunEstimate(
+  position: Position,
+  isInsideBuilding: ((point: Position) => boolean) | null,
+  isInBuildingShadow: ((point: Position) => boolean) | null,
+  weather: HourlyWeather | null,
+  sunIsUp: boolean,
+): CafeSunEstimate {
+  const weatherStatus = getCafeSunStatus(false, weather, sunIsUp)
+  if (weatherStatus === 'not-sunny') return { status: 'not-sunny', sampledNearby: 0 }
+
+  if (!isInsideBuilding || !isInBuildingShadow) {
+    return { status: 'unknown', sampledNearby: 0 }
+  }
+
+  if (!isInsideBuilding(position)) {
+    return {
+      status: getCafeSunStatus(isInBuildingShadow(position), weather, sunIsUp),
+      sampledNearby: 0,
+    }
+  }
+
+  const samples = getNearbyOutdoorSamples(position, isInsideBuilding)
+  if (samples.length === 0) return { status: 'unknown', sampledNearby: 0 }
+
+  const statuses = samples.map((sample) =>
+    getCafeSunStatus(isInBuildingShadow(sample), weather, sunIsUp),
+  )
+  const sunnyCount = statuses.filter((status) => status === 'likely-sunny').length
+  const shadedCount = statuses.filter((status) => status === 'not-sunny').length
+  const sunnyRatio = sunnyCount / statuses.length
+  const shadedRatio = shadedCount / statuses.length
+
+  return {
+    status: sunnyRatio >= SUNNY_SAMPLE_RATIO
+      ? 'likely-sunny'
+      : shadedRatio >= SUNNY_SAMPLE_RATIO
+        ? 'not-sunny'
+        : 'unknown',
+    sampledNearby: samples.length,
+  }
+}
+
 export function getCafeSunStatusLabel(status: CafeSunStatus) {
   return {
-    'likely-sunny': 'Probably sunny at café point',
+    'likely-sunny': 'Probably sunny nearby',
     unknown: 'Unknown',
     'not-sunny': 'Not sunny / shade',
   }[status]
+}
+
+export function getCafeSunMarkerColor(status: CafeSunStatus) {
+  return CAFE_SUN_MARKER_COLORS[status]
 }

@@ -29,11 +29,12 @@ import {
   getWeatherOverlay,
   type HourlyWeather,
 } from './weather'
-import { filterCafes, type OutdoorSeating } from './cafes'
+import { filterCafes, filterRestaurants, type OutdoorSeating } from './cafes'
 import {
   createBuildingFootprintLookup,
   createShadowLookup,
-  getCafeSunStatus,
+  getCafeSunMarkerColor,
+  getNearbyCafeSunEstimate,
   getCafeSunStatusLabel,
   type CafeSunStatus,
 } from './cafeSun'
@@ -42,7 +43,8 @@ import './App.css'
 maplibregl.setWorkerUrl(mapLibreWorkerUrl)
 
 const MAP_INITIAL_CENTER: Position = [13.403013, 52.525395]
-type CafeProperties = {
+type VenueType = 'cafe' | 'restaurant'
+type VenueBaseProperties = {
   osm_type: string
   osm_id: number
   name: string
@@ -52,21 +54,38 @@ type CafeProperties = {
   opening_hours: string
   website: string
 }
-type CafeCollection = FeatureCollection<Point, CafeProperties>
-type CafeSunCollection = FeatureCollection<Point, CafeProperties & { sun_status: CafeSunStatus }>
-type SelectedCafe = { properties: CafeProperties; position: Position }
-const EMPTY_CAFES: CafeCollection = { type: 'FeatureCollection', features: [] }
+type VenueProperties = VenueBaseProperties & { venue_type: VenueType }
+type VenueCollection = FeatureCollection<Point, VenueProperties>
+type VenueSunCollection = FeatureCollection<Point, VenueProperties & { sun_status: CafeSunStatus }>
+type SelectedVenue = { properties: VenueProperties; position: Position }
+const EMPTY_VENUES: VenueCollection = { type: 'FeatureCollection', features: [] }
 
-function getCafeProperties(feature: maplibregl.MapGeoJSONFeature): CafeProperties | null {
+function addVenueType(
+  collection: FeatureCollection<Point, VenueBaseProperties>,
+  venueType: VenueType,
+): VenueCollection {
+  return {
+    type: 'FeatureCollection',
+    features: collection.features.map((feature) => ({
+      ...feature,
+      properties: { ...feature.properties, venue_type: venueType },
+    })),
+  }
+}
+
+function getVenueProperties(feature: maplibregl.MapGeoJSONFeature): VenueProperties | null {
   const properties = feature.properties
   const osmType = String(properties?.osm_type ?? '')
   const osmId = Number(properties?.osm_id)
+  const rawVenueType = String(properties?.venue_type ?? '')
   const outdoorSeating = String(properties?.outdoor_seating ?? '')
   if (
     !['node', 'way', 'relation'].includes(osmType) ||
     !Number.isSafeInteger(osmId) ||
+    !['cafe', 'restaurant'].includes(rawVenueType) ||
     !['yes', 'no', 'unknown'].includes(outdoorSeating)
   ) return null
+  const venueType: VenueType = rawVenueType === 'cafe' ? 'cafe' : 'restaurant'
   const seating: OutdoorSeating = outdoorSeating === 'yes'
     ? 'yes'
     : outdoorSeating === 'no'
@@ -74,9 +93,10 @@ function getCafeProperties(feature: maplibregl.MapGeoJSONFeature): CafePropertie
       : 'unknown'
 
   return {
+    venue_type: venueType as VenueType,
     osm_type: osmType,
     osm_id: osmId,
-    name: String(properties?.name ?? 'Unnamed café'),
+    name: String(properties?.name ?? 'Unnamed place'),
     outdoor_seating: seating,
     address: String(properties?.address ?? ''),
     cuisine: String(properties?.cuisine ?? ''),
@@ -85,61 +105,65 @@ function getCafeProperties(feature: maplibregl.MapGeoJSONFeature): CafePropertie
   }
 }
 
-function makeCafePopupContent(
-  cafe: CafeProperties,
+function makeVenuePopupContent(
+  venue: VenueProperties,
   sunStatus: CafeSunStatus,
   isInsideBuilding: boolean | null,
   isInBuildingShadow: boolean | null,
+  sampledNearby: number,
   weather: HourlyWeather | null,
   sunIsUp: boolean,
 ) {
   const content = document.createElement('div')
   const name = document.createElement('strong')
-  name.textContent = cafe.name
+  const venueLabel = venue.venue_type === 'cafe' ? 'Café' : 'Restaurant'
+  name.textContent = venue.name
   const verdict = document.createElement('div')
   verdict.textContent = getCafeSunStatusLabel(sunStatus)
   const building = document.createElement('div')
   building.textContent = isInsideBuilding === true
-    ? 'Café point is inside a building; terrace position is unknown'
+    ? sampledNearby > 0
+      ? `${venueLabel} pin is inside a building; estimate uses ${sampledNearby} nearby outdoor points`
+      : `${venueLabel} pin is inside a building; nearby outdoor area could not be estimated`
     : !sunIsUp
       ? 'Sun is below the horizon'
       : isInBuildingShadow === null
         ? 'Building shadow data unavailable here'
         : isInBuildingShadow
-          ? 'Café point is in modeled building shadow'
-          : 'Café point is not in modeled building shadow'
+          ? `${venueLabel} point is in modeled building shadow`
+          : `${venueLabel} point is not in modeled building shadow`
   const weatherDescription = document.createElement('div')
   weatherDescription.textContent = weather
-    ? `Weather at café point: ${weather.cloudCover ?? '—'}% cloud · ${weather.directRadiation === null ? '—' : Math.round(weather.directRadiation)} W/m² direct radiation${weather.precipitation !== null && weather.precipitation >= 0.1 ? ` · ${weather.precipitation.toFixed(1)} mm rain` : ''}`
+    ? `Regional weather at map pin: ${weather.cloudCover ?? '—'}% cloud · ${weather.directRadiation === null ? '—' : Math.round(weather.directRadiation)} W/m² direct radiation${weather.precipitation !== null && weather.precipitation >= 0.1 ? ` · ${weather.precipitation.toFixed(1)} mm rain` : ''}`
     : 'Weather forecast unavailable'
   const estimateNote = document.createElement('small')
-  estimateNote.textContent = 'This is only an estimate at the mapped café point, not the terrace. OSM has no terrace coordinates; trees and awnings are not modeled.'
+  estimateNote.textContent = 'For pins inside buildings, nearby points outside building footprints (up to 20 m) are sampled; this is not a confirmed sidewalk or terrace location. OSM has no terrace coordinates; trees and awnings are not modeled.'
   const seating = document.createElement('div')
-  seating.textContent = cafe.outdoor_seating === 'yes'
+  seating.textContent = venue.outdoor_seating === 'yes'
     ? 'Outdoor seating tagged; exact location unknown'
-    : cafe.outdoor_seating === 'no'
+    : venue.outdoor_seating === 'no'
       ? 'No outdoor seating mapped'
       : 'Outdoor seating not specified'
   content.append(name, verdict, building, weatherDescription, seating, estimateNote)
 
-  if (cafe.address) {
+  if (venue.address) {
     const address = document.createElement('div')
-    address.textContent = cafe.address
+    address.textContent = venue.address
     content.append(address)
   }
-  if (cafe.cuisine) {
+  if (venue.cuisine) {
     const cuisine = document.createElement('div')
-    cuisine.textContent = `Cuisine: ${cafe.cuisine}`
+    cuisine.textContent = `Cuisine: ${venue.cuisine}`
     content.append(cuisine)
   }
-  if (cafe.opening_hours) {
+  if (venue.opening_hours) {
     const openingHours = document.createElement('div')
-    openingHours.textContent = `Hours: ${cafe.opening_hours}`
+    openingHours.textContent = `Hours: ${venue.opening_hours}`
     content.append(openingHours)
   }
 
   const osmLink = document.createElement('a')
-  osmLink.href = `https://www.openstreetmap.org/${cafe.osm_type}/${cafe.osm_id}`
+  osmLink.href = `https://www.openstreetmap.org/${venue.osm_type}/${venue.osm_id}`
   osmLink.target = '_blank'
   osmLink.rel = 'noopener noreferrer'
   osmLink.textContent = 'View OpenStreetMap entry'
@@ -232,14 +256,16 @@ function App() {
   const [minuteValue, setMinuteValue] = useState(12 * 60)
   const [weatherLocation, setWeatherLocation] = useState<Position>(MAP_INITIAL_CENTER)
   const [mapReady, setMapReady] = useState(false)
-  const [cafes, setCafes] = useState<CafeCollection>(EMPTY_CAFES)
+  const [is3D, setIs3D] = useState(true)
+  const [venueType, setVenueType] = useState<VenueType>('cafe')
+  const [venues, setVenues] = useState<VenueCollection>(EMPTY_VENUES)
   const [outdoorSeatingOnly, setOutdoorSeatingOnly] = useState(true)
   const [weatherResult, setWeatherResult] = useState<{
     key: string
     status: 'ready' | 'error'
     forecast: HourlyWeather[]
   } | null>(null)
-  const [selectedCafe, setSelectedCafe] = useState<SelectedCafe | null>(null)
+  const [selectedVenue, setSelectedVenue] = useState<SelectedVenue | null>(null)
   const [viewportBounds, setViewportBounds] = useState<Bounds | null>(null)
   const [buildings, setBuildings] = useState<Building[]>([])
   const [shadowParts, setShadowParts] = useState<ShadowPart[]>([])
@@ -279,9 +305,15 @@ function App() {
     longitude: weatherLocation[0],
   }), [weatherLocation])
   const weatherRequestKey = `${weatherRequest.latitude},${weatherRequest.longitude}`
-  const visibleCafes = useMemo(
-    () => filterCafes(cafes, outdoorSeatingOnly),
-    [cafes, outdoorSeatingOnly],
+  const activeVenues = useMemo<VenueCollection>(() => ({
+    type: 'FeatureCollection',
+    features: venues.features.filter((venue) => venue.properties.venue_type === venueType),
+  }), [venues, venueType])
+  const visibleVenues = useMemo(
+    () => venueType === 'cafe'
+      ? filterCafes(activeVenues, outdoorSeatingOnly)
+      : filterRestaurants(activeVenues),
+    [activeVenues, outdoorSeatingOnly, venueType],
   )
 
   useEffect(() => {
@@ -359,9 +391,10 @@ function App() {
 
     const initializeMap = async () => {
       try {
-        const [boundaryResponse, cafesResponse] = await Promise.all([
+        const [boundaryResponse, cafesResponse, restaurantsResponse] = await Promise.all([
           fetch('/data/berlin-neighborhoods.geojson', { signal: boundaryRequest.signal }),
           fetch('/data/berlin-cafes.geojson', { signal: boundaryRequest.signal }),
+          fetch('/data/berlin-restaurants.geojson', { signal: boundaryRequest.signal }),
         ])
         if (!boundaryResponse.ok) {
           throw new Error(`Ortsteil boundaries could not be loaded (${boundaryResponse.status})`)
@@ -369,10 +402,20 @@ function App() {
         if (!cafesResponse.ok) {
           throw new Error(`OpenStreetMap café data could not be loaded (${cafesResponse.status})`)
         }
+        if (!restaurantsResponse.ok) {
+          throw new Error(`OpenStreetMap restaurant data could not be loaded (${restaurantsResponse.status})`)
+        }
         const neighborhoods = await boundaryResponse.json() as FeatureCollection
         const regionBounds = getGeoJsonBounds(neighborhoods)
-        const cafeData = await cafesResponse.json() as CafeCollection
-        setCafes(cafeData)
+        const cafeData = await cafesResponse.json() as FeatureCollection<Point, VenueBaseProperties>
+        const restaurantData = await restaurantsResponse.json() as FeatureCollection<Point, VenueBaseProperties>
+        const cafeVenues = addVenueType(cafeData, 'cafe')
+        const restaurantVenues = addVenueType(restaurantData, 'restaurant')
+        const venueData: VenueCollection = {
+          type: 'FeatureCollection',
+          features: [...cafeVenues.features, ...restaurantVenues.features],
+        }
+        setVenues(venueData)
         if (cancelled || !mapContainer.current) return
 
         const mapInstance = new maplibregl.Map({
@@ -397,6 +440,8 @@ function App() {
           },
           center: MAP_INITIAL_CENTER,
           zoom: 17,
+          pitch: 58,
+          bearing: -18,
           minZoom: 11,
           maxZoom: 18,
         })
@@ -436,9 +481,9 @@ function App() {
             type: 'geojson',
             data: makeNightOverlayGeoJson(regionBounds),
           })
-          mapInstance.addSource('cafes', {
+          mapInstance.addSource('venues', {
             type: 'geojson',
-            data: filterCafes(cafeData, true),
+            data: filterCafes(cafeVenues, true),
             cluster: true,
             clusterMaxZoom: 14,
             clusterRadius: 42,
@@ -490,6 +535,30 @@ function App() {
               'fill-opacity': 0.88,
               'fill-outline-color': '#7b5317',
             },
+            layout: {
+              visibility: 'none',
+            },
+          })
+          mapInstance.addLayer({
+            id: 'buildings-3d',
+            type: 'fill-extrusion',
+            source: 'buildings',
+            paint: {
+              'fill-extrusion-color': [
+                'case',
+                ['boolean', ['get', 'focus'], false],
+                '#df7447',
+                '#d99a32',
+              ],
+              'fill-extrusion-height': [
+                'coalesce',
+                ['get', 'height'],
+                8,
+              ],
+              'fill-extrusion-base': 0,
+              'fill-extrusion-opacity': 0.92,
+              'fill-extrusion-vertical-gradient': true,
+            },
           })
           mapInstance.addLayer({
             id: 'focus-building-outline',
@@ -530,18 +599,18 @@ function App() {
             },
           })
           mapInstance.addLayer({
-            id: 'cafe-clusters',
+            id: 'venue-clusters',
             type: 'circle',
-            source: 'cafes',
+            source: 'venues',
             filter: ['has', 'point_count'],
             paint: {
               'circle-color': [
                 'case',
                 ['>', ['*', ['get', 'likely_sunny_count'], 2], ['get', 'point_count']],
-                '#e9aa36',
+                getCafeSunMarkerColor('likely-sunny'),
                 ['>', ['*', ['get', 'not_sunny_count'], 2], ['get', 'point_count']],
-                '#171717',
-                '#92979b',
+                getCafeSunMarkerColor('not-sunny'),
+                getCafeSunMarkerColor('unknown'),
               ],
               'circle-radius': [
                 'step',
@@ -557,9 +626,9 @@ function App() {
             },
           })
           mapInstance.addLayer({
-            id: 'cafe-cluster-count',
+            id: 'venue-cluster-count',
             type: 'symbol',
-            source: 'cafes',
+            source: 'venues',
             filter: ['has', 'point_count'],
             layout: {
               'text-field': ['get', 'point_count_abbreviated'],
@@ -570,19 +639,19 @@ function App() {
             },
           })
           mapInstance.addLayer({
-            id: 'cafe-points',
+            id: 'venue-points',
             type: 'circle',
-            source: 'cafes',
+            source: 'venues',
             filter: ['!', ['has', 'point_count']],
             paint: {
               'circle-color': [
                 'match',
                 ['get', 'sun_status'],
                 'likely-sunny',
-                '#e9aa36',
+                getCafeSunMarkerColor('likely-sunny'),
                 'not-sunny',
-                '#171717',
-                '#92979b',
+                getCafeSunMarkerColor('not-sunny'),
+                getCafeSunMarkerColor('unknown'),
               ],
               'circle-radius': [
                 'interpolate',
@@ -667,35 +736,35 @@ function App() {
             }
           }
 
-          mapInstance.on('mouseenter', 'cafe-points', () => {
+          mapInstance.on('mouseenter', 'venue-points', () => {
             mapInstance.getCanvas().style.cursor = 'pointer'
           })
-          mapInstance.on('mouseleave', 'cafe-points', () => {
+          mapInstance.on('mouseleave', 'venue-points', () => {
             mapInstance.getCanvas().style.cursor = ''
           })
-          mapInstance.on('click', 'cafe-points', (event: MapLayerMouseEvent) => {
+          mapInstance.on('click', 'venue-points', (event: MapLayerMouseEvent) => {
             const feature = event.features?.[0]
-            const cafe = feature ? getCafeProperties(feature) : null
-            if (!feature || !cafe) return
+            const venue = feature ? getVenueProperties(feature) : null
+            if (!feature || !venue) return
             if (!popup.current) popup.current = new maplibregl.Popup({ closeButton: false })
             const position: Position = feature.geometry.type === 'Point'
               ? feature.geometry.coordinates as Position
               : [event.lngLat.lng, event.lngLat.lat]
-            setSelectedCafe({ properties: cafe, position })
+            setSelectedVenue({ properties: venue, position })
           })
-          mapInstance.on('mouseenter', 'cafe-clusters', () => {
+          mapInstance.on('mouseenter', 'venue-clusters', () => {
             mapInstance.getCanvas().style.cursor = 'pointer'
           })
-          mapInstance.on('mouseleave', 'cafe-clusters', () => {
+          mapInstance.on('mouseleave', 'venue-clusters', () => {
             mapInstance.getCanvas().style.cursor = ''
           })
-          mapInstance.on('click', 'cafe-clusters', async (event: MapLayerMouseEvent) => {
+          mapInstance.on('click', 'venue-clusters', async (event: MapLayerMouseEvent) => {
             const feature = event.features?.[0]
             const clusterId = Number(feature?.properties?.cluster_id)
-            const cafeSource = mapInstance.getSource('cafes') as maplibregl.GeoJSONSource
+            const venueSource = mapInstance.getSource('venues') as maplibregl.GeoJSONSource
             if (!Number.isSafeInteger(clusterId)) return
             try {
-              const zoom = await cafeSource.getClusterExpansionZoom(clusterId)
+              const zoom = await venueSource.getClusterExpansionZoom(clusterId)
               if (map.current !== mapInstance) return
               mapInstance.easeTo({
                 center: event.lngLat,
@@ -707,11 +776,11 @@ function App() {
           })
           mapInstance.on('click', (event) => {
             setWeatherLocation([event.lngLat.lng, event.lngLat.lat])
-            const clickedCafe = mapInstance.queryRenderedFeatures(event.point, {
-              layers: ['cafe-points'],
+            const clickedVenue = mapInstance.queryRenderedFeatures(event.point, {
+              layers: ['venue-points'],
             }).length > 0
-            if (!clickedCafe) {
-              setSelectedCafe(null)
+            if (!clickedVenue) {
+              setSelectedVenue(null)
               popup.current?.remove()
             }
           })
@@ -772,6 +841,20 @@ function App() {
     reloadBuildingData.current?.()
   }, [selectedDate])
 
+  useEffect(() => {
+    const currentMap = map.current
+    if (!currentMap || !mapReady) return
+    if (!currentMap.getLayer('buildings') || !currentMap.getLayer('buildings-3d')) return
+
+    currentMap.setLayoutProperty('buildings', 'visibility', is3D ? 'none' : 'visible')
+    currentMap.setLayoutProperty('buildings-3d', 'visibility', is3D ? 'visible' : 'none')
+    currentMap.easeTo({
+      pitch: is3D ? 58 : 0,
+      bearing: is3D ? -18 : 0,
+      duration: 700,
+    })
+  }, [is3D, mapReady])
+
   function setToNow() {
     const now = new Date()
     setDateValue(now.toISOString().slice(0, 10))
@@ -813,33 +896,25 @@ function App() {
   const weatherOverlay = getWeatherOverlay(
     weatherStatus === 'ready' ? weatherAtSelectedTime : null,
   )
-  const cafesWithSunStatus = useMemo<CafeSunCollection>(() => ({
+  const venuesWithSunStatus = useMemo<VenueSunCollection>(() => ({
     type: 'FeatureCollection',
-    features: cafes.features.map((cafe) => {
-      const position = cafe.geometry.coordinates as Position
+    features: activeVenues.features.map((venue) => {
+      const position = venue.geometry.coordinates as Position
       const isVisible = viewportBounds !== null && positionInBounds(position, viewportBounds)
-      const isInsideBuilding = isVisible && dataStatus === 'ready' && buildingFootprintLookup
-        ? buildingFootprintLookup(position)
-        : null
-      const isInBuildingShadow = isVisible &&
-        dataStatus === 'ready' &&
-        isInsideBuilding === false &&
-        shadowLookup
-        ? shadowLookup(position)
-        : null
-      const sunStatus = getCafeSunStatus(
-        isInBuildingShadow,
+      const estimate = getNearbyCafeSunEstimate(
+        position,
+        isVisible && dataStatus === 'ready' ? buildingFootprintLookup : null,
+        isVisible && dataStatus === 'ready' ? shadowLookup : null,
         weatherStatus === 'ready' ? weatherAtSelectedTime : null,
         sunAltitude > 0,
-        isInsideBuilding === true,
       )
       return {
-        ...cafe,
-        properties: { ...cafe.properties, sun_status: sunStatus },
+        ...venue,
+        properties: { ...venue.properties, sun_status: estimate.status },
       }
     }),
   }), [
-    cafes,
+    activeVenues,
     dataStatus,
     buildingFootprintLookup,
     shadowLookup,
@@ -848,49 +923,62 @@ function App() {
     weatherAtSelectedTime,
     weatherStatus,
   ])
-  const selectedCafeInsideBuilding = selectedCafe &&
+  const visibleVenuesWithSunStatus = useMemo(
+    () => venueType === 'cafe'
+      ? filterCafes(venuesWithSunStatus, outdoorSeatingOnly)
+      : filterRestaurants(venuesWithSunStatus),
+    [outdoorSeatingOnly, venueType, venuesWithSunStatus],
+  )
+  const selectedVenueInsideBuilding = selectedVenue &&
     viewportBounds &&
-    positionInBounds(selectedCafe.position, viewportBounds) &&
+    positionInBounds(selectedVenue.position, viewportBounds) &&
     dataStatus === 'ready' &&
     buildingFootprintLookup
-    ? buildingFootprintLookup(selectedCafe.position)
+    ? buildingFootprintLookup(selectedVenue.position)
     : null
-  const selectedCafeShadow = selectedCafe &&
-    selectedCafeInsideBuilding === false &&
+  const selectedVenueShadow = selectedVenue &&
+    selectedVenueInsideBuilding === false &&
     dataStatus === 'ready' &&
     shadowLookup
-    ? shadowLookup(selectedCafe.position)
+    ? shadowLookup(selectedVenue.position)
     : null
-  const selectedCafeStatus = getCafeSunStatus(
-    selectedCafeShadow,
-    weatherStatus === 'ready' ? weatherAtSelectedTime : null,
-    sunAltitude > 0,
-    selectedCafeInsideBuilding === true,
-  )
+  const selectedVenueEstimate = selectedVenue
+    ? getNearbyCafeSunEstimate(
+      selectedVenue.position,
+      selectedVenueInsideBuilding === null ? null : buildingFootprintLookup,
+      selectedVenueInsideBuilding === null ? null : shadowLookup,
+      weatherStatus === 'ready' ? weatherAtSelectedTime : null,
+      sunAltitude > 0,
+    )
+    : null
+  const selectedVenueStatus = selectedVenueEstimate?.status ?? 'unknown'
+  const selectedVenueSampledNearby = selectedVenueEstimate?.sampledNearby ?? 0
 
   useEffect(() => {
-    const cafeSource = map.current?.getSource('cafes') as maplibregl.GeoJSONSource | undefined
-    cafeSource?.setData(filterCafes(cafesWithSunStatus, outdoorSeatingOnly))
-  }, [cafesWithSunStatus, outdoorSeatingOnly, mapReady])
+    const venueSource = map.current?.getSource('venues') as maplibregl.GeoJSONSource | undefined
+    venueSource?.setData(visibleVenuesWithSunStatus)
+  }, [visibleVenuesWithSunStatus, mapReady])
 
   useEffect(() => {
-    if (!selectedCafe || !popup.current || !map.current) return
+    if (!selectedVenue || !popup.current || !map.current) return
     popup.current
-      .setLngLat(selectedCafe.position)
-      .setDOMContent(makeCafePopupContent(
-        selectedCafe.properties,
-        selectedCafeStatus,
-        selectedCafeInsideBuilding,
-        selectedCafeShadow,
+      .setLngLat(selectedVenue.position)
+      .setDOMContent(makeVenuePopupContent(
+        selectedVenue.properties,
+        selectedVenueStatus,
+        selectedVenueInsideBuilding,
+        selectedVenueShadow,
+        selectedVenueSampledNearby,
         weatherStatus === 'ready' ? weatherAtSelectedTime : null,
         sunAltitude > 0,
       ))
       .addTo(map.current)
   }, [
-    selectedCafe,
-    selectedCafeInsideBuilding,
-    selectedCafeShadow,
-    selectedCafeStatus,
+    selectedVenue,
+    selectedVenueInsideBuilding,
+    selectedVenueShadow,
+    selectedVenueStatus,
+    selectedVenueSampledNearby,
     sunAltitude,
     weatherAtSelectedTime,
     weatherStatus,
@@ -910,6 +998,23 @@ function App() {
           <h1>Sunny</h1>
           <p className="map-status" aria-live="polite">{mapStatus}</p>
         </div>
+        <label className="venue-type-filter">
+          <span>Show</span>
+          <select
+            aria-label="Venue type"
+            value={venueType}
+            onChange={(event) => {
+              const nextVenueType = event.currentTarget.value
+              if (nextVenueType !== 'cafe' && nextVenueType !== 'restaurant') return
+              setVenueType(nextVenueType)
+              setSelectedVenue(null)
+              popup.current?.remove()
+            }}
+          >
+            <option value="cafe">Cafés</option>
+            <option value="restaurant">Restaurants</option>
+          </select>
+        </label>
         <div
           className="sun-indicator"
           role="img"
@@ -940,6 +1045,16 @@ function App() {
 
       <section className="map-wrap" aria-label="Berlin shadow map">
         <div ref={mapContainer} className="map" />
+        <button
+          type="button"
+          className="view-mode-button"
+          aria-label={is3D ? 'Switch to 2D map view' : 'Switch to 3D map view'}
+          aria-pressed={is3D}
+          onClick={() => setIs3D((current) => !current)}
+        >
+          <span className="view-mode-icon" aria-hidden="true">{is3D ? '2D' : '3D'}</span>
+          {is3D ? '3D view' : '2D view'}
+        </button>
 
         <div className="control-card">
           <div className="control-row">
@@ -981,16 +1096,18 @@ function App() {
               Map tint shows cloud/rain; dark areas are building shadows
             </small>
           </div>
-          <div className="cafe-controls">
-            <label>
-              <input
-                type="checkbox"
-                checked={outdoorSeatingOnly}
-                onChange={(event) => setOutdoorSeatingOnly(event.target.checked)}
-              />
-              Only confirmed outdoor seating
-            </label>
-            <span>{visibleCafes.features.length.toLocaleString('en')} cafés</span>
+          <div className="venue-controls">
+            {venueType === 'cafe' && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={outdoorSeatingOnly}
+                  onChange={(event) => setOutdoorSeatingOnly(event.target.checked)}
+                />
+                Only confirmed outdoor seating
+              </label>
+            )}
+            <span>{visibleVenues.features.length.toLocaleString('en')} {venueType === 'cafe' ? 'cafés' : 'restaurants'}</span>
             <small>
               Yellow = probably sunny · gray = unknown · black = not sunny / shade; clusters use the majority (otherwise gray) ·{' '}
               <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
@@ -1018,7 +1135,7 @@ function App() {
       </section>
 
       <footer>
-        <span>2D extrusions from measured height sections</span>
+        <span>3D extrusions from measured height sections</span>
         <span>Regional cloud forecast · no trees or roof detail</span>
         <span>Official Berlin WFS · shadow buffer adapts to sun height (250–2,000 m)</span>
       </footer>
