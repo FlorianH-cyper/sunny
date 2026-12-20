@@ -139,39 +139,6 @@
   inset: 0;
 }
 
-.info-card {
-  position: absolute;
-  top: 18px;
-  left: 18px;
-  width: min(290px, calc(100% - 36px));
-  border: 1px solid rgba(83, 76, 61, 0.16);
-  border-radius: 12px;
-  background: rgba(255, 253, 248, 0.94);
-  box-shadow: 0 12px 32px rgba(52, 48, 39, 0.12);
-  padding: 14px 16px;
-  backdrop-filter: blur(10px);
-}
-
-.info-card h2 {
-  margin: 4px 0 6px;
-  font-size: 18px;
-}
-
-.info-card p {
-  margin: 0;
-  color: #6f6a60;
-  font-size: 13px;
-  line-height: 1.4;
-}
-
-.info-label {
-  color: #989184 !important;
-  font-size: 10px !important;
-  font-weight: 700;
-  letter-spacing: 0.11em;
-  text-transform: uppercase;
-}
-
 .control-card {
   position: absolute;
   bottom: 20px;
@@ -403,12 +370,6 @@ footer span + span::before {
     font-size: 11px;
     gap: 6px;
     padding: 6px 8px;
-  }
-
-  .info-card {
-    top: 10px;
-    left: 10px;
-    width: min(220px, calc(100% - 20px));
   }
 
   .control-card {

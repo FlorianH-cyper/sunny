@@ -29,6 +29,13 @@ import {
   getWeatherOverlay,
   type HourlyWeather,
 } from './weather'
+import {
+  createBuildingFootprintLookup,
+  createShadowLookup,
+  getCafeSunStatus,
+  getCafeSunStatusLabel,
+  type CafeSunStatus,
+} from './cafeSun'
 import './App.css'
 
 maplibregl.setWorkerUrl(mapLibreWorkerUrl)
@@ -46,9 +53,14 @@ type CafeProperties = {
   website: string
 }
 type CafeCollection = FeatureCollection<Point, CafeProperties>
+type CafeSunCollection = FeatureCollection<Point, CafeProperties & { sun_status: CafeSunStatus }>
+type SelectedCafe = { properties: CafeProperties; position: Position }
 const EMPTY_CAFES: CafeCollection = { type: 'FeatureCollection', features: [] }
 
-function filterCafes(cafes: CafeCollection, outdoorOnly: boolean): CafeCollection {
+function filterCafes<T extends CafeProperties>(
+  cafes: FeatureCollection<Point, T>,
+  outdoorOnly: boolean,
+): FeatureCollection<Point, T> {
   return outdoorOnly
     ? {
       type: 'FeatureCollection',
@@ -85,17 +97,42 @@ function getCafeProperties(feature: maplibregl.MapGeoJSONFeature): CafePropertie
   }
 }
 
-function makeCafePopupContent(cafe: CafeProperties) {
+function makeCafePopupContent(
+  cafe: CafeProperties,
+  sunStatus: CafeSunStatus,
+  isInsideBuilding: boolean | null,
+  isInBuildingShadow: boolean | null,
+  weather: HourlyWeather | null,
+  sunIsUp: boolean,
+) {
   const content = document.createElement('div')
   const name = document.createElement('strong')
   name.textContent = cafe.name
+  const verdict = document.createElement('div')
+  verdict.textContent = getCafeSunStatusLabel(sunStatus)
+  const building = document.createElement('div')
+  building.textContent = isInsideBuilding === true
+    ? 'Café point is inside a building; terrace position is unknown'
+    : !sunIsUp
+      ? 'Sun is below the horizon'
+      : isInBuildingShadow === null
+        ? 'Building shadow data unavailable here'
+        : isInBuildingShadow
+          ? 'Café point is in modeled building shadow'
+          : 'Café point is not in modeled building shadow'
+  const weatherDescription = document.createElement('div')
+  weatherDescription.textContent = weather
+    ? `${weather.cloudCover ?? '—'}% cloud · ${weather.directRadiation === null ? '—' : Math.round(weather.directRadiation)} W/m² direct radiation${weather.precipitation !== null && weather.precipitation >= 0.1 ? ` · ${weather.precipitation.toFixed(1)} mm rain` : ''}`
+    : 'Weather forecast unavailable'
+  const estimateNote = document.createElement('small')
+  estimateNote.textContent = 'The mapped café point may not be the outdoor seating location; trees and awnings are not modeled.'
   const seating = document.createElement('div')
   seating.textContent = cafe.outdoor_seating === 'yes'
     ? 'Outdoor seating mapped'
     : cafe.outdoor_seating === 'no'
       ? 'No outdoor seating mapped'
       : 'Outdoor seating not specified'
-  content.append(name, seating)
+  content.append(name, verdict, building, weatherDescription, seating, estimateNote)
 
   if (cafe.address) {
     const address = document.createElement('div')
@@ -176,57 +213,11 @@ function makeNightOverlayGeoJson(bounds: Bounds): FeatureCollection {
   }
 }
 
-function getBuildingFromFeature(
-  feature: maplibregl.MapGeoJSONFeature,
-  buildings: Building[],
-): Building | undefined {
-  const featureId = feature.properties?.id ?? feature.id
-  const building = buildings.find((item) => item.id === String(featureId))
-  if (building) return building
-
-  if (feature.geometry.type !== 'Polygon') return undefined
-  const polygon = feature.geometry.coordinates[0]?.map(
-    ([longitude, latitude]) => [longitude, latitude] as Position,
-  )
-  const height = Number(feature.properties?.height)
-  if (!featureId || !polygon || polygon.length < 3) return undefined
-
-  return {
-    id: String(featureId),
-    name: String(feature.properties?.name ?? 'Berliner Gebäude'),
-    height: Number.isFinite(height) ? height : null,
-    heightRange: Number.isFinite(height) ? [height, height] : null,
-    heightPartCount: Number(feature.properties?.heightPartCount ?? 0),
-    focus: Boolean(feature.properties?.focus),
-    polygon,
-    holes: feature.geometry.coordinates.slice(1).map((ring) =>
-      ring.map(([longitude, latitude]) => [longitude, latitude] as Position),
-    ),
-  }
-}
-
-function getHeightDescription(building: Building) {
-  if (!building.heightRange) return 'Keine passende amtliche Höhe verfügbar'
-  const [minimum, maximum] = building.heightRange
-  const format = (height: number) => new Intl.NumberFormat('de-DE', {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1,
-  }).format(height)
-  if (minimum === maximum) return `${format(maximum)} m Gebäudehöhe`
-  return `${format(minimum)}–${format(maximum)} m auf ${building.heightPartCount} gemessenen Teilflächen`
-}
-
-function makeBuildingPopupContent(building: Building) {
-  const content = document.createElement('div')
-  content.style.pointerEvents = 'none'
-
-  const name = document.createElement('strong')
-  name.textContent = building.name
-  const height = document.createElement('div')
-  height.textContent = getHeightDescription(building)
-
-  content.append(name, height)
-  return content
+function positionInBounds(position: Position, bounds: Bounds) {
+  return position[0] >= bounds.west &&
+    position[0] <= bounds.east &&
+    position[1] >= bounds.south &&
+    position[1] <= bounds.north
 }
 
 function formatTime(date: Date) {
@@ -248,7 +239,6 @@ function App() {
   const mapContainer = useRef<HTMLDivElement>(null)
   const map = useRef<maplibregl.Map | null>(null)
   const popup = useRef<maplibregl.Popup | null>(null)
-  const hoverPopup = useRef<maplibregl.Popup | null>(null)
   const weatherMarker = useRef<maplibregl.Marker | null>(null)
   const [dateValue, setDateValue] = useState(() => new Date().toISOString().slice(0, 10))
   const [minuteValue, setMinuteValue] = useState(12 * 60)
@@ -261,7 +251,8 @@ function App() {
     status: 'ready' | 'error'
     forecast: HourlyWeather[]
   } | null>(null)
-  const [selectedBuilding, setSelectedBuilding] = useState<Building | null>(null)
+  const [selectedCafe, setSelectedCafe] = useState<SelectedCafe | null>(null)
+  const [viewportBounds, setViewportBounds] = useState<Bounds | null>(null)
   const [buildings, setBuildings] = useState<Building[]>([])
   const [shadowParts, setShadowParts] = useState<ShadowPart[]>([])
   const [dataStatus, setDataStatus] = useState<
@@ -282,6 +273,18 @@ function App() {
     date.setHours(Math.floor(minuteValue / 60), minuteValue % 60, 0, 0)
     return date
   }, [dateValue, minuteValue])
+  const shadowsGeoJson = useMemo(
+    () => makeShadowsGeoJson(selectedDate, shadowParts),
+    [selectedDate, shadowParts],
+  )
+  const shadowLookup = useMemo(
+    () => createShadowLookup(shadowsGeoJson.features[0]?.geometry ?? null),
+    [shadowsGeoJson],
+  )
+  const buildingFootprintLookup = useMemo(
+    () => createBuildingFootprintLookup(buildings),
+    [buildings],
+  )
   const selectedDateRef = useRef(selectedDate)
   const weatherRequest = useMemo(() => ({
     latitude: weatherLocation[1],
@@ -364,7 +367,6 @@ function App() {
       shadowPartsRef.current = []
       setBuildings([])
       setShadowParts([])
-      setSelectedBuilding(null)
     }
 
     const initializeMap = async () => {
@@ -416,6 +418,13 @@ function App() {
         mapInstance.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right')
 
         mapInstance.on('load', () => {
+        const initialBounds = mapInstance.getBounds()
+        setViewportBounds({
+          west: initialBounds.getWest(),
+          south: initialBounds.getSouth(),
+          east: initialBounds.getEast(),
+          north: initialBounds.getNorth(),
+        })
           weatherMarker.current = new maplibregl.Marker({ color: '#478b58', scale: 0.8 })
             .setLngLat(MAP_INITIAL_CENTER)
             .addTo(mapInstance)
@@ -429,7 +438,7 @@ function App() {
           })
           mapInstance.addSource('shadows', {
             type: 'geojson',
-            data: makeShadowsGeoJson(selectedDateRef.current, shadowPartsRef.current) as FeatureCollection,
+            data: makeShadowsGeoJson(selectedDateRef.current, shadowPartsRef.current),
           })
           mapInstance.addSource('night-overlay', {
             type: 'geojson',
@@ -501,15 +510,6 @@ function App() {
             },
           })
           mapInstance.addLayer({
-            id: 'buildings-hover',
-            type: 'line',
-            source: 'buildings',
-            paint: {
-              'line-color': '#ffffff',
-              'line-width': 2,
-            },
-          })
-          mapInstance.addLayer({
             id: 'weather-overlay',
             type: 'fill',
             source: 'weather-overlay',
@@ -568,12 +568,20 @@ function App() {
             paint: {
               'circle-color': [
                 'match',
-                ['get', 'outdoor_seating'],
-                'yes',
-                '#478b58',
-                'no',
+                ['get', 'sun_status'],
+                'sunny',
+                '#e9aa36',
+                'cloudy',
+                '#91a0a4',
+                'rain',
+                '#4f8fc2',
+                'building-shade',
+                '#555963',
+                'terrace-unknown',
+                '#b89c6b',
+                'night',
+                '#252b3a',
                 '#8a8175',
-                '#c19147',
               ],
               'circle-radius': [
                 'interpolate',
@@ -648,7 +656,6 @@ function App() {
               shadowPartsRef.current = mergedData.shadowParts
               setBuildings(mergedData.buildings)
               setShadowParts(mergedData.shadowParts)
-              setSelectedBuilding(mergedData.buildings.find((building) => building.focus) ?? null)
               loadedBounds = requestedBounds
               setDataStatus('ready')
             } catch (error) {
@@ -659,42 +666,6 @@ function App() {
             }
           }
 
-          mapInstance.on('mousemove', 'buildings', (event: MapLayerMouseEvent) => {
-            mapInstance.getCanvas().style.cursor = 'pointer'
-            const feature = event.features?.[0]
-            if (!feature) return
-            const building = getBuildingFromFeature(feature, buildingsRef.current)
-            if (!building) return
-            setSelectedBuilding(building)
-            if (!hoverPopup.current) {
-              hoverPopup.current = new maplibregl.Popup({
-                closeButton: false,
-                closeOnClick: false,
-                offset: 12,
-              })
-            }
-            hoverPopup.current
-              .setLngLat(event.lngLat)
-              .setDOMContent(makeBuildingPopupContent(building))
-              .addTo(mapInstance)
-          })
-          mapInstance.on('mouseleave', 'buildings', () => {
-            mapInstance.getCanvas().style.cursor = ''
-            hoverPopup.current?.remove()
-          })
-          mapInstance.on('click', 'buildings', (event: MapLayerMouseEvent) => {
-            const feature = event.features?.[0]
-            if (!feature) return
-            const building = getBuildingFromFeature(feature, buildingsRef.current)
-            if (!building) return
-            setSelectedBuilding(building)
-
-            if (!popup.current) popup.current = new maplibregl.Popup({ closeButton: false })
-            popup.current
-              .setLngLat(event.lngLat)
-              .setDOMContent(makeBuildingPopupContent(building))
-              .addTo(mapInstance)
-          })
           mapInstance.on('mouseenter', 'cafe-points', () => {
             mapInstance.getCanvas().style.cursor = 'pointer'
           })
@@ -706,10 +677,10 @@ function App() {
             const cafe = feature ? getCafeProperties(feature) : null
             if (!feature || !cafe) return
             if (!popup.current) popup.current = new maplibregl.Popup({ closeButton: false })
-            popup.current
-              .setLngLat(event.lngLat)
-              .setDOMContent(makeCafePopupContent(cafe))
-              .addTo(mapInstance)
+            const position: Position = feature.geometry.type === 'Point'
+              ? feature.geometry.coordinates as Position
+              : [event.lngLat.lng, event.lngLat.lat]
+            setSelectedCafe({ properties: cafe, position })
           })
           mapInstance.on('mouseenter', 'cafe-clusters', () => {
             mapInstance.getCanvas().style.cursor = 'pointer'
@@ -735,9 +706,23 @@ function App() {
           })
           mapInstance.on('click', (event) => {
             setWeatherLocation([event.lngLat.lng, event.lngLat.lat])
+            const clickedCafe = mapInstance.queryRenderedFeatures(event.point, {
+              layers: ['cafe-points'],
+            }).length > 0
+            if (!clickedCafe) {
+              setSelectedCafe(null)
+              popup.current?.remove()
+            }
           })
 
           mapInstance.on('moveend', () => {
+            const bounds = mapInstance.getBounds()
+            setViewportBounds({
+              west: bounds.getWest(),
+              south: bounds.getSouth(),
+              east: bounds.getEast(),
+              north: bounds.getNorth(),
+            })
             void loadForViewport()
           })
           reloadBuildingData.current = () => {
@@ -758,7 +743,6 @@ function App() {
       boundaryRequest.abort()
       buildingRequest?.abort()
       popup.current?.remove()
-      hoverPopup.current?.remove()
       weatherMarker.current?.remove()
       weatherMarker.current = null
       nextMap?.remove()
@@ -776,17 +760,12 @@ function App() {
     }
     if (currentMap.getSource('shadows')) {
       const shadowSource = currentMap.getSource('shadows') as maplibregl.GeoJSONSource
-      shadowSource.setData(makeShadowsGeoJson(selectedDate, shadowParts) as FeatureCollection)
+      shadowSource.setData(shadowsGeoJson)
     }
     if (currentMap.getLayer('night-overlay')) {
       currentMap.setPaintProperty('night-overlay', 'fill-opacity', sunAltitude <= 0 ? 0.58 : 0)
     }
-  }, [selectedDate, sunAltitude, buildings, shadowParts])
-
-  useEffect(() => {
-    const cafeSource = map.current?.getSource('cafes') as maplibregl.GeoJSONSource | undefined
-    cafeSource?.setData(visibleCafes)
-  }, [visibleCafes, mapReady])
+  }, [selectedDate, sunAltitude, buildings, shadowsGeoJson])
 
   useEffect(() => {
     reloadBuildingData.current?.()
@@ -833,6 +812,88 @@ function App() {
   const weatherOverlay = getWeatherOverlay(
     weatherStatus === 'ready' ? weatherAtSelectedTime : null,
   )
+  const cafesWithSunStatus = useMemo<CafeSunCollection>(() => ({
+    type: 'FeatureCollection',
+    features: cafes.features.map((cafe) => {
+      const position = cafe.geometry.coordinates as Position
+      const isVisible = viewportBounds !== null && positionInBounds(position, viewportBounds)
+      const isInsideBuilding = isVisible && dataStatus === 'ready' && buildingFootprintLookup
+        ? buildingFootprintLookup(position)
+        : null
+      const isInBuildingShadow = isVisible &&
+        dataStatus === 'ready' &&
+        isInsideBuilding === false &&
+        shadowLookup
+        ? shadowLookup(position)
+        : null
+      const sunStatus = getCafeSunStatus(
+        isInBuildingShadow,
+        weatherStatus === 'ready' ? weatherAtSelectedTime : null,
+        sunAltitude > 0,
+        isInsideBuilding === true,
+      )
+      return {
+        ...cafe,
+        properties: { ...cafe.properties, sun_status: sunStatus },
+      }
+    }),
+  }), [
+    cafes,
+    dataStatus,
+    buildingFootprintLookup,
+    shadowLookup,
+    sunAltitude,
+    viewportBounds,
+    weatherAtSelectedTime,
+    weatherStatus,
+  ])
+  const selectedCafeInsideBuilding = selectedCafe &&
+    viewportBounds &&
+    positionInBounds(selectedCafe.position, viewportBounds) &&
+    dataStatus === 'ready' &&
+    buildingFootprintLookup
+    ? buildingFootprintLookup(selectedCafe.position)
+    : null
+  const selectedCafeShadow = selectedCafe &&
+    selectedCafeInsideBuilding === false &&
+    dataStatus === 'ready' &&
+    shadowLookup
+    ? shadowLookup(selectedCafe.position)
+    : null
+  const selectedCafeStatus = getCafeSunStatus(
+    selectedCafeShadow,
+    weatherStatus === 'ready' ? weatherAtSelectedTime : null,
+    sunAltitude > 0,
+    selectedCafeInsideBuilding === true,
+  )
+
+  useEffect(() => {
+    const cafeSource = map.current?.getSource('cafes') as maplibregl.GeoJSONSource | undefined
+    cafeSource?.setData(filterCafes(cafesWithSunStatus, outdoorSeatingOnly))
+  }, [cafesWithSunStatus, outdoorSeatingOnly, mapReady])
+
+  useEffect(() => {
+    if (!selectedCafe || !popup.current || !map.current) return
+    popup.current
+      .setLngLat(selectedCafe.position)
+      .setDOMContent(makeCafePopupContent(
+        selectedCafe.properties,
+        selectedCafeStatus,
+        selectedCafeInsideBuilding,
+        selectedCafeShadow,
+        weatherStatus === 'ready' ? weatherAtSelectedTime : null,
+        sunAltitude > 0,
+      ))
+      .addTo(map.current)
+  }, [
+    selectedCafe,
+    selectedCafeInsideBuilding,
+    selectedCafeShadow,
+    selectedCafeStatus,
+    sunAltitude,
+    weatherAtSelectedTime,
+    weatherStatus,
+  ])
 
   useEffect(() => {
     const currentMap = map.current
@@ -878,14 +939,6 @@ function App() {
 
       <section className="map-wrap" aria-label="Berlin shadow map">
         <div ref={mapContainer} className="map" />
-
-        {selectedBuilding && (
-          <aside className="info-card" aria-live="polite">
-            <p className="info-label">Selected building</p>
-            <h2>{selectedBuilding.name}</h2>
-            <p><strong>{getHeightDescription(selectedBuilding)}</strong></p>
-          </aside>
-        )}
 
         <div className="control-card">
           <div className="control-row">
@@ -938,7 +991,7 @@ function App() {
             </label>
             <span>{visibleCafes.features.length.toLocaleString('en')} cafés</span>
             <small>
-              Click markers for details · green = outdoor seating mapped ·{' '}
+              Click cafés for sun details · gold = sun possible · gray = clouds · blue = rain · dark = modeled shade · beige = terrace unknown · taupe = unavailable ·{' '}
               <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
                 © OpenStreetMap contributors · ODbL
               </a>

@@ -13,20 +13,22 @@ npm test
 npm run dev
 ```
 
-Die Karte deckt sämtliche 97 amtlichen Berliner Ortsteile ab. Sie startet am AOK-Gebäude in der Rosenthaler Straße mit sichtbaren Gebäudedetails und Schatten; alle Berliner Bereiche sind durch Verschieben und Zoomen erreichbar. Die Ortsteilgrenzen werden als GeoJSON mitgeliefert, Gebäudegrundrisse und Höhen-Teilflächen live aus den Berliner WFS-Diensten geladen. Der frühere AOK-Ausschnitt bleibt als Regressionstest für die Schattenberechnung erhalten.
+Die Karte deckt sämtliche 97 amtlichen Berliner Ortsteile ab. Sie startet am hervorgehobenen AOK-Gebäude in der Rosenthaler Straße; alle Berliner Bereiche sind durch Verschieben und Zoomen erreichbar. Die Ortsteilgrenzen werden als GeoJSON mitgeliefert, Gebäudegrundrisse und Höhen-Teilflächen live aus den Berliner WFS-Diensten geladen. Der frühere AOK-Ausschnitt bleibt als Regressionstest für die Schattenberechnung erhalten.
 
 Ein Kartenklick setzt den Wetter-Prüfpunkt. Für diesen Punkt zeigt Open-Meteo stündliche Bewölkung, Niederschlag und direkte Einstrahlung für gestern und die kommenden sieben Tage. Eine dezente Kartenfärbung wird bei Bewölkung stärker und bei Regen bläulicher; die dunklen Flächen bleiben die geometrischen Gebäudeschatten. Wetterdaten sind eine regionale Prognose, keine Garantie für tatsächliche Sonne am markierten Ort. Beim Abruf werden die Koordinaten an Open-Meteo übermittelt.
 
 Cafés stammen aus einem OpenStreetMap-Overpass-Snapshot vom 20.12.2026 (`amenity=cafe`; 2.611 eindeutige Einträge). Cafés mit erfasstem Außenbereich sind standardmäßig sichtbar; „Outdoor seating only“ lässt sich ausschalten, um auch Cafés mit fehlender oder negativer Angabe einzublenden. Fehlende OSM-Angaben werden nicht als „kein Außenbereich“ interpretiert. Café-Daten stehen unter der ODbL; die Kartenansicht verlinkt auf die OpenStreetMap-Attribution.
+
+Die Café-Marker zeigen eine Schätzung aus Sonnenstand, Gebäudeschatten und Wetter; ein Klick zeigt das Gesamturteil samt getrennten Schatten- und Wetterangaben. Für die Karte werden Gebäudeschatten nur für Cafés im sichtbaren Ausschnitt geprüft. Liegt der OSM-Punkt innerhalb eines Gebäudegrundrisses, wird keine Gebäudeschattigkeit behauptet, sondern die Terrassenlage als unbekannt markiert. Die Wetterprognose kommt vom aktuell gesetzten Karten-Pin und gilt als regionale Näherung.
 
 ## Datenabdeckung
 
 - Ortsteilgrenzen: [ALKIS Berlin Ortsteile](https://gdi.berlin.de/services/wfs/alkis_ortsteile), Layer `alkis_ortsteile:ortsteile`
 - Gebäudegrundrisse: [ALKIS Gebäude](https://gdi.berlin.de/services/wfs/alkis_gebaeude), Layer `alkis_gebaeude:gebaeude`
 - Höhen-Teilflächen: [Umweltatlas Gebäudehöhen](https://gdi.berlin.de/services/wfs/ua_gebaeudehoehen), Layer `ua_gebaeudehoehen:gebaeudehoehen`
-- Die WFS-Daten werden nur für den sichtbaren Kartenausschnitt angefordert, erweitert um 250 m für nahe Schatten. Dadurch muss der Browser nicht zehntausende Gebäude auf einmal laden.
+- Die WFS-Daten werden nur für den sichtbaren Kartenausschnitt angefordert, erweitert um einen dynamischen Schattenpuffer (mindestens 250 m, höchstens 2.000 m). Dadurch muss der Browser nicht zehntausende Gebäude auf einmal laden.
 - Ab einem Kartenzoom von 15,5 werden Daten geladen. Ausschnitte mit mehr als 5.000 Treffern erfordern weiteres Hineinzoomen, damit die Berechnung responsiv bleibt.
-- Bei niedrigem Sonnenstand können Schatten länger als 250 m sein; dann können außerhalb des Datenpuffers liegende Gebäude fehlen.
+- Bei sehr niedrigem Sonnenstand können Schatten länger als der begrenzte Datenpuffer sein; dann können außerhalb des Datenpuffers liegende Gebäude fehlen.
 - Die amtlichen Höhenattribute kennzeichnen Dachhöhen aus Laserscan-Daten und Geländehöhen aus der Verschneidung mit dem DGM10. Die Daten sind unter der [Datenlizenz Deutschland – Zero 2.0](https://www.govdata.de/dl-de/zero-2-0) veröffentlicht.
 
 ## Weiterentwicklung
@@ -52,6 +54,7 @@ Die Schattenflächen haben eine einheitliche dunkle Darstellung, damit sich Übe
 Die Karte zeigt geometrische Schatten und eine separate, stündliche Wetterprognose:
 
 - Wetterdaten sind eine regionale Prognose, keine Garantie für tatsächliche Sonne am markierten Ort
+- Café-Status ist eine Näherung am OSM-Kartenpunkt, nicht an der exakten Terrasse; Bäume, Markisen und lokale Wetterunterschiede sind nicht modelliert
 - keine Baumkronen oder Balkone
 - keine genaue Geländehöhe
 - keine Aussage über gefühlte Temperatur oder Aufenthaltsqualität
