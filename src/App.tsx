@@ -1052,7 +1052,7 @@ function App() {
           aria-pressed={is3D}
           onClick={() => setIs3D((current) => !current)}
         >
-          <span className="view-mode-icon" aria-hidden="true">{is3D ? '2D' : '3D'}</span>
+          <span className="view-mode-icon" aria-hidden="true">{is3D ? '3D' : '2D'}</span>
           {is3D ? '3D view' : '2D view'}
         </button>
 
