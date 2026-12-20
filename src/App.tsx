@@ -23,7 +23,12 @@ import {
   type Building,
   type ShadowPart,
 } from './berlinData'
-import { fetchHourlyWeather, getWeatherForHour, type HourlyWeather } from './weather'
+import {
+  fetchHourlyWeather,
+  getWeatherForHour,
+  getWeatherOverlay,
+  type HourlyWeather,
+} from './weather'
 import './App.css'
 
 maplibregl.setWorkerUrl(mapLibreWorkerUrl)
@@ -161,6 +166,7 @@ function App() {
   const [dateValue, setDateValue] = useState(() => new Date().toISOString().slice(0, 10))
   const [minuteValue, setMinuteValue] = useState(12 * 60)
   const [weatherLocation, setWeatherLocation] = useState<Position>(MAP_INITIAL_CENTER)
+  const [mapReady, setMapReady] = useState(false)
   const [weatherResult, setWeatherResult] = useState<{
     key: string
     status: 'ready' | 'error'
@@ -330,6 +336,10 @@ function App() {
             type: 'geojson',
             data: makeNightOverlayGeoJson(regionBounds),
           })
+          mapInstance.addSource('weather-overlay', {
+            type: 'geojson',
+            data: makeNightOverlayGeoJson(regionBounds),
+          })
 
           mapInstance.addLayer({
             id: 'neighborhood-fill',
@@ -394,6 +404,15 @@ function App() {
             },
           })
           mapInstance.addLayer({
+            id: 'weather-overlay',
+            type: 'fill',
+            source: 'weather-overlay',
+            paint: {
+              'fill-color': '#728297',
+              'fill-opacity': 0,
+            },
+          })
+          mapInstance.addLayer({
             id: 'night-overlay',
             type: 'fill',
             source: 'night-overlay',
@@ -402,6 +421,7 @@ function App() {
               'fill-opacity': sunAltitudeRef.current <= 0 ? 0.58 : 0,
             },
           })
+          setMapReady(true)
 
           const clearVisibleData = () => {
             clearBuildings()
@@ -598,8 +618,18 @@ function App() {
     : weatherStatus === 'error'
       ? 'Forecast unavailable'
       : weatherAtSelectedTime
-        ? `${weatherAtSelectedTime.cloudCover ?? '—'}% cloud · ${weatherAtSelectedTime.directRadiation === null ? '—' : Math.round(weatherAtSelectedTime.directRadiation)} W/m² direct radiation`
+        ? `${weatherAtSelectedTime.cloudCover ?? '—'}% cloud · ${weatherAtSelectedTime.directRadiation === null ? '—' : Math.round(weatherAtSelectedTime.directRadiation)} W/m² direct${weatherAtSelectedTime.precipitation !== null && weatherAtSelectedTime.precipitation >= 0.1 ? ` · ${weatherAtSelectedTime.precipitation.toFixed(1)} mm rain` : ''}`
         : 'No forecast for this date'
+  const weatherOverlay = getWeatherOverlay(
+    weatherStatus === 'ready' ? weatherAtSelectedTime : null,
+  )
+
+  useEffect(() => {
+    const currentMap = map.current
+    if (!currentMap?.getLayer('weather-overlay')) return
+    currentMap.setPaintProperty('weather-overlay', 'fill-color', weatherOverlay.color)
+    currentMap.setPaintProperty('weather-overlay', 'fill-opacity', weatherOverlay.opacity)
+  }, [mapReady, weatherOverlay.color, weatherOverlay.opacity])
 
   return (
     <main className="app-shell">
@@ -678,6 +708,14 @@ function App() {
               <span>{weatherSummary}</span>
             </div>
             <small>Click the map to move the pin · nearest hour · Open-Meteo</small>
+            <small>
+              <i
+                className="weather-swatch"
+                style={{ backgroundColor: weatherOverlay.color, opacity: weatherOverlay.opacity }}
+                aria-hidden="true"
+              />
+              Map tint shows cloud/rain; dark areas are building shadows
+            </small>
           </div>
           <div className="preset-row">
             <button type="button" onClick={setToNow}>Now</button>

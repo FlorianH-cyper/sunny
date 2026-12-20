@@ -265,6 +265,16 @@
   font-size: 10px;
 }
 
+.weather-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 5px;
+  border: 1px solid #728297;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+
 .preset-row {
   display: grid;
   grid-template-columns: 52px 52px 1fr;
