@@ -13,7 +13,7 @@ npm test
 npm run dev
 ```
 
-Die Karte deckt sämtliche 97 amtlichen Berliner Ortsteile ab. Sie startet am hervorgehobenen AOK-Gebäude in der Rosenthaler Straße; alle Berliner Bereiche sind durch Verschieben und Zoomen erreichbar. Die Ortsteilgrenzen werden als GeoJSON mitgeliefert, Gebäudegrundrisse und Höhen-Teilflächen live aus den Berliner WFS-Diensten geladen. Der frühere AOK-Ausschnitt bleibt als Regressionstest für die Schattenberechnung erhalten.
+Die Karte deckt sämtliche 97 amtlichen Berliner Ortsteile ab. Sie startet am hervorgehobenen AOK-Gebäude in der Rosenthaler Straße; alle Berliner Bereiche sind durch Verschieben und Zoomen erreichbar. Die Karte kann bis Zoom 9 herausgezoomt werden; die geneigte 3D-Kameraperspektive und Sonnenanzeige bleiben dabei erhalten. Detaillierte Gebäude-Extrusionen und Schatten werden erst ab Zoom 15,5 geladen, damit beim Stadtüberblick keine großflächigen WFS-Daten oder Schattengeometrien die Performance belasten. Die Ortsteilgrenzen werden als GeoJSON mitgeliefert, Gebäudegrundrisse und Höhen-Teilflächen live aus den Berliner WFS-Diensten geladen. Der frühere AOK-Ausschnitt bleibt als Regressionstest für die Schattenberechnung erhalten.
 
 Ein Kartenklick setzt den Wetter-Prüfpunkt. Für diesen Punkt zeigt Open-Meteo stündliche Bewölkung, Niederschlag und direkte Einstrahlung für gestern und die kommenden sieben Tage. Eine dezente Kartenfärbung wird bei Bewölkung stärker und bei Regen bläulicher; die dunklen Flächen bleiben die geometrischen Gebäudeschatten. Wetterdaten sind eine regionale Prognose, keine Garantie für tatsächliche Sonne am markierten Ort. Beim Abruf werden die Koordinaten an Open-Meteo übermittelt.
 

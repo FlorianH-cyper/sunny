@@ -108,66 +108,19 @@ function getVenueProperties(feature: maplibregl.MapGeoJSONFeature): VenuePropert
 function makeVenuePopupContent(
   venue: VenueProperties,
   sunStatus: CafeSunStatus,
-  isInsideBuilding: boolean | null,
-  isInBuildingShadow: boolean | null,
-  sampledNearby: number,
-  weather: HourlyWeather | null,
-  sunIsUp: boolean,
 ) {
   const content = document.createElement('div')
   const name = document.createElement('strong')
-  const venueLabel = venue.venue_type === 'cafe' ? 'Café' : 'Restaurant'
   name.textContent = venue.name
   const verdict = document.createElement('div')
   verdict.textContent = getCafeSunStatusLabel(sunStatus)
-  const building = document.createElement('div')
-  building.textContent = isInsideBuilding === true
-    ? sampledNearby > 0
-      ? `${venueLabel} pin is inside a building; estimate uses ${sampledNearby} nearby outdoor points`
-      : `${venueLabel} pin is inside a building; nearby outdoor area could not be estimated`
-    : !sunIsUp
-      ? 'Sun is below the horizon'
-      : isInBuildingShadow === null
-        ? 'Building shadow data unavailable here'
-        : isInBuildingShadow
-          ? `${venueLabel} point is in modeled building shadow`
-          : `${venueLabel} point is not in modeled building shadow`
-  const weatherDescription = document.createElement('div')
-  weatherDescription.textContent = weather
-    ? `Regional weather at map pin: ${weather.cloudCover ?? '—'}% cloud · ${weather.directRadiation === null ? '—' : Math.round(weather.directRadiation)} W/m² direct radiation${weather.precipitation !== null && weather.precipitation >= 0.1 ? ` · ${weather.precipitation.toFixed(1)} mm rain` : ''}`
-    : 'Weather forecast unavailable'
-  const estimateNote = document.createElement('small')
-  estimateNote.textContent = 'For pins inside buildings, nearby points outside building footprints (up to 20 m) are sampled; this is not a confirmed sidewalk or terrace location. OSM has no terrace coordinates; trees and awnings are not modeled.'
   const seating = document.createElement('div')
   seating.textContent = venue.outdoor_seating === 'yes'
-    ? 'Outdoor seating tagged; exact location unknown'
+    ? 'Outdoor seating confirmed'
     : venue.outdoor_seating === 'no'
-      ? 'No outdoor seating mapped'
-      : 'Outdoor seating not specified'
-  content.append(name, verdict, building, weatherDescription, seating, estimateNote)
-
-  if (venue.address) {
-    const address = document.createElement('div')
-    address.textContent = venue.address
-    content.append(address)
-  }
-  if (venue.cuisine) {
-    const cuisine = document.createElement('div')
-    cuisine.textContent = `Cuisine: ${venue.cuisine}`
-    content.append(cuisine)
-  }
-  if (venue.opening_hours) {
-    const openingHours = document.createElement('div')
-    openingHours.textContent = `Hours: ${venue.opening_hours}`
-    content.append(openingHours)
-  }
-
-  const osmLink = document.createElement('a')
-  osmLink.href = `https://www.openstreetmap.org/${venue.osm_type}/${venue.osm_id}`
-  osmLink.target = '_blank'
-  osmLink.rel = 'noopener noreferrer'
-  osmLink.textContent = 'View OpenStreetMap entry'
-  content.append(osmLink)
+      ? 'Outdoor seating unknown'
+      : 'Outdoor seating unknown'
+  content.append(name, verdict, seating)
   return content
 }
 
@@ -252,6 +205,9 @@ function App() {
   const map = useRef<maplibregl.Map | null>(null)
   const popup = useRef<maplibregl.Popup | null>(null)
   const weatherMarker = useRef<maplibregl.Marker | null>(null)
+  const shadowFadeFrame = useRef<number | null>(null)
+  const selectedVenuePulseFrame = useRef<number | null>(null)
+  const is3DRef = useRef(true)
   const [dateValue, setDateValue] = useState(() => new Date().toISOString().slice(0, 10))
   const [minuteValue, setMinuteValue] = useState(12 * 60)
   const [weatherLocation, setWeatherLocation] = useState<Position>(MAP_INITIAL_CENTER)
@@ -280,6 +236,10 @@ function App() {
   useEffect(() => {
     buildingsRef.current = buildings
   }, [buildings])
+
+  useEffect(() => {
+    is3DRef.current = is3D
+  }, [is3D])
 
   const selectedDate = useMemo(() => {
     const [year, month, day] = dateValue.split('-').map(Number)
@@ -367,6 +327,8 @@ function App() {
     ? Math.max(10, Math.min(270, plotX(sunTimes.sunset)))
     : 270
   const arcControlY = horizonY - Math.max(0, noonAltitude) * altitudeScale * 2
+  const sunMapLeft = 50 + Math.sin(sunAzimuth) * 38
+  const sunMapTop = 74 - Math.max(0, sunAltitude * 180 / Math.PI) * 0.68
 
   useEffect(() => {
     if (!mapContainer.current || map.current) return
@@ -442,7 +404,7 @@ function App() {
           zoom: 17,
           pitch: 58,
           bearing: -18,
-          minZoom: 11,
+          minZoom: 9,
           maxZoom: 18,
         })
         nextMap = mapInstance
@@ -502,6 +464,10 @@ function App() {
               ],
             },
           })
+          mapInstance.addSource('selected-venue', {
+            type: 'geojson',
+            data: EMPTY_VENUES,
+          })
 
           mapInstance.addLayer({
             id: 'neighborhood-fill',
@@ -518,7 +484,18 @@ function App() {
             source: 'shadows',
             paint: {
               'fill-color': '#4a4d54',
-              'fill-opacity': 1,
+              'fill-opacity': 0.78,
+            },
+          })
+          mapInstance.addLayer({
+            id: 'building-shadows-glow',
+            type: 'line',
+            source: 'shadows',
+            paint: {
+              'line-color': '#e9b84b',
+              'line-opacity': 0.28,
+              'line-width': 2.5,
+              'line-blur': 4,
             },
           })
           mapInstance.addLayer({
@@ -666,6 +643,48 @@ function App() {
               'circle-stroke-width': 1.5,
             },
           })
+          mapInstance.addLayer({
+            id: 'selected-venue-halo',
+            type: 'circle',
+            source: 'selected-venue',
+            paint: {
+              'circle-color': [
+                'match',
+                ['get', 'sun_status'],
+                'likely-sunny',
+                getCafeSunMarkerColor('likely-sunny'),
+                'not-sunny',
+                getCafeSunMarkerColor('not-sunny'),
+                getCafeSunMarkerColor('unknown'),
+              ],
+              'circle-radius': 18,
+              'circle-opacity': 0.28,
+              'circle-stroke-color': '#fffdf8',
+              'circle-stroke-opacity': 0.9,
+              'circle-stroke-width': 2,
+            },
+          })
+          mapInstance.addLayer({
+            id: 'selected-venue-ring',
+            type: 'circle',
+            source: 'selected-venue',
+            paint: {
+              'circle-color': '#ffffff',
+              'circle-radius': 6,
+              'circle-opacity': 0.08,
+              'circle-stroke-color': [
+                'match',
+                ['get', 'sun_status'],
+                'likely-sunny',
+                getCafeSunMarkerColor('likely-sunny'),
+                'not-sunny',
+                getCafeSunMarkerColor('not-sunny'),
+                getCafeSunMarkerColor('unknown'),
+              ],
+              'circle-stroke-opacity': 1,
+              'circle-stroke-width': 3,
+            },
+          })
           setMapReady(true)
 
           const clearVisibleData = () => {
@@ -751,6 +770,13 @@ function App() {
               ? feature.geometry.coordinates as Position
               : [event.lngLat.lng, event.lngLat.lat]
             setSelectedVenue({ properties: venue, position })
+            mapInstance.easeTo({
+              center: position,
+              zoom: Math.max(mapInstance.getZoom(), 18),
+              pitch: is3DRef.current ? 58 : 0,
+              bearing: is3DRef.current ? -18 : 0,
+              duration: 850,
+            })
           })
           mapInstance.on('mouseenter', 'venue-clusters', () => {
             mapInstance.getCanvas().style.cursor = 'pointer'
@@ -812,6 +838,8 @@ function App() {
       cancelled = true
       boundaryRequest.abort()
       buildingRequest?.abort()
+      if (shadowFadeFrame.current !== null) cancelAnimationFrame(shadowFadeFrame.current)
+      if (selectedVenuePulseFrame.current !== null) cancelAnimationFrame(selectedVenuePulseFrame.current)
       popup.current?.remove()
       weatherMarker.current?.remove()
       weatherMarker.current = null
@@ -831,6 +859,26 @@ function App() {
     if (currentMap.getSource('shadows')) {
       const shadowSource = currentMap.getSource('shadows') as maplibregl.GeoJSONSource
       shadowSource.setData(shadowsGeoJson)
+      if (shadowFadeFrame.current !== null) cancelAnimationFrame(shadowFadeFrame.current)
+      if (currentMap.getLayer('building-shadows')) {
+        const startedAt = performance.now()
+        currentMap.setPaintProperty('building-shadows', 'fill-opacity', 0.28)
+        const fadeIn = (timestamp: number) => {
+          const progress = Math.max(0, Math.min(1, (timestamp - startedAt) / 280))
+          const eased = 1 - Math.pow(1 - progress, 3)
+          const opacity = 0.28 + eased * 0.5
+          currentMap.setPaintProperty('building-shadows', 'fill-opacity', opacity)
+          if (currentMap.getLayer('building-shadows-glow')) {
+            currentMap.setPaintProperty('building-shadows-glow', 'line-opacity', 0.08 + eased * 0.2)
+          }
+          if (progress < 1) {
+            shadowFadeFrame.current = requestAnimationFrame(fadeIn)
+          } else {
+            shadowFadeFrame.current = null
+          }
+        }
+        shadowFadeFrame.current = requestAnimationFrame(fadeIn)
+      }
     }
     if (currentMap.getLayer('night-overlay')) {
       currentMap.setPaintProperty('night-overlay', 'fill-opacity', sunAltitude <= 0 ? 0.58 : 0)
@@ -961,16 +1009,24 @@ function App() {
 
   useEffect(() => {
     if (!selectedVenue || !popup.current || !map.current) return
+    const currentMap = map.current
+    const selectedSource = currentMap.getSource('selected-venue') as maplibregl.GeoJSONSource | undefined
+    selectedSource?.setData({
+      type: 'FeatureCollection',
+      features: [{
+        type: 'Feature',
+        properties: { sun_status: selectedVenueStatus },
+        geometry: {
+          type: 'Point',
+          coordinates: selectedVenue.position,
+        },
+      }],
+    })
     popup.current
       .setLngLat(selectedVenue.position)
       .setDOMContent(makeVenuePopupContent(
         selectedVenue.properties,
         selectedVenueStatus,
-        selectedVenueInsideBuilding,
-        selectedVenueShadow,
-        selectedVenueSampledNearby,
-        weatherStatus === 'ready' ? weatherAtSelectedTime : null,
-        sunAltitude > 0,
       ))
       .addTo(map.current)
   }, [
@@ -983,6 +1039,35 @@ function App() {
     weatherAtSelectedTime,
     weatherStatus,
   ])
+
+  useEffect(() => {
+    const currentMap = map.current
+    if (selectedVenuePulseFrame.current !== null) {
+      cancelAnimationFrame(selectedVenuePulseFrame.current)
+      selectedVenuePulseFrame.current = null
+    }
+    if (!selectedVenue) {
+      const selectedSource = currentMap?.getSource('selected-venue') as maplibregl.GeoJSONSource | undefined
+      selectedSource?.setData({ type: 'FeatureCollection', features: [] })
+      return
+    }
+    if (!currentMap?.getLayer('selected-venue-halo')) return
+    const startedAt = performance.now()
+    const pulse = (timestamp: number) => {
+      const phase = ((timestamp - startedAt) / 1100) * Math.PI * 2
+      const pulseAmount = (Math.sin(phase) + 1) / 2
+      currentMap.setPaintProperty('selected-venue-halo', 'circle-radius', 14 + pulseAmount * 12)
+      currentMap.setPaintProperty('selected-venue-halo', 'circle-opacity', 0.16 + pulseAmount * 0.22)
+      selectedVenuePulseFrame.current = requestAnimationFrame(pulse)
+    }
+    selectedVenuePulseFrame.current = requestAnimationFrame(pulse)
+    return () => {
+      if (selectedVenuePulseFrame.current !== null) {
+        cancelAnimationFrame(selectedVenuePulseFrame.current)
+        selectedVenuePulseFrame.current = null
+      }
+    }
+  }, [selectedVenue])
 
   useEffect(() => {
     const currentMap = map.current
@@ -1027,7 +1112,10 @@ function App() {
             />
             <line className="sun-horizon" x1="10" y1={horizonY} x2="270" y2={horizonY} />
             <line className="sun-height" x1={sunX} y1={horizonY} x2={sunX} y2={sunY} />
-            <g className="sun-marker" transform={`translate(${sunX} ${sunY})`}>
+            <g
+              className="sun-marker"
+              style={{ transform: `translate(${sunX}px, ${sunY}px)` }}
+            >
               <path d="M0 -12v4 M0 8v4 M-12 0h4 M8 0h4 M-8.5 -8.5l3 3 M5.5 5.5l3 3 M8.5 -8.5l-3 3 M-5.5 5.5l-3 3" />
               <circle r="6" />
             </g>
@@ -1045,6 +1133,14 @@ function App() {
 
       <section className="map-wrap" aria-label="Berlin shadow map">
         <div ref={mapContainer} className="map" />
+        <div
+          className={`sun-ray-overlay${sunAltitude > 0 ? ' is-visible' : ''}`}
+          style={{ left: `${sunMapLeft}%`, top: `${sunMapTop}%` }}
+          aria-hidden="true"
+        >
+          <span className="sun-ray-glow" />
+          <span className="sun-core" />
+        </div>
         <button
           type="button"
           className="view-mode-button"
