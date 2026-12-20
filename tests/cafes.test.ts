@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { FeatureCollection, Point } from 'geojson'
+import { filterCafes } from '../src/cafes'
 
 type CafeProperties = {
   osm_type: string
@@ -30,5 +31,22 @@ describe('OpenStreetMap Berlin café dataset', () => {
   it('keeps mapped, negative, and unspecified outdoor-seating facts distinct', () => {
     const seatingValues = new Set(cafes.features.map((cafe) => cafe.properties.outdoor_seating))
     expect(seatingValues).toEqual(new Set(['yes', 'no', 'unknown']))
+  })
+
+  it('always excludes cafés confirmed to have no outdoor seating', () => {
+    const seatingValues: CafeProperties['outdoor_seating'][] = ['yes', 'unknown', 'no']
+    const sample: FeatureCollection<Point, Pick<CafeProperties, 'outdoor_seating'>> = {
+      type: 'FeatureCollection',
+      features: seatingValues.map((outdoor_seating, index) => ({
+        type: 'Feature',
+        properties: { outdoor_seating },
+        geometry: { type: 'Point', coordinates: [13 + index / 10, 52] },
+      })),
+    }
+
+    expect(filterCafes(sample, false).features.map((cafe) => cafe.properties.outdoor_seating))
+      .toEqual(['yes', 'unknown'])
+    expect(filterCafes(sample, true).features.map((cafe) => cafe.properties.outdoor_seating))
+      .toEqual(['yes'])
   })
 })

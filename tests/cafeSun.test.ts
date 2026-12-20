@@ -52,19 +52,19 @@ describe('café sun status', () => {
     expect(createBuildingFootprintLookup([])).toBeNull()
   })
 
-  it('prioritizes night and flags an indoor café point as terrace-unknown', () => {
-    expect(getCafeSunStatus(true, sunnyWeather, false)).toBe('night')
-    expect(getCafeSunStatus(true, sunnyWeather, true)).toBe('building-shade')
-    expect(getCafeSunStatus(true, sunnyWeather, true, true)).toBe('terrace-unknown')
-    expect(getCafeSunStatus(null, sunnyWeather, true, true)).toBe('terrace-unknown')
+  it('returns unknown for an indoor café point and not-sunny at night', () => {
+    expect(getCafeSunStatus(true, sunnyWeather, false)).toBe('not-sunny')
+    expect(getCafeSunStatus(true, sunnyWeather, true)).toBe('not-sunny')
+    expect(getCafeSunStatus(null, sunnyWeather, true, true)).toBe('unknown')
   })
 
-  it('classifies sunshine, clouds, rain, and unavailable inputs', () => {
-    expect(getCafeSunStatus(false, sunnyWeather, true)).toBe('sunny')
-    expect(getCafeSunStatus(false, { ...sunnyWeather, cloudCover: 90 }, true)).toBe('cloudy')
-    expect(getCafeSunStatus(false, { ...sunnyWeather, precipitation: 0.1 }, true)).toBe('rain')
-    expect(getCafeSunStatus(null, { ...sunnyWeather, precipitation: 0.1 }, true, true)).toBe('rain')
+  it('classifies likely sun, not-sunny conditions, and unavailable inputs', () => {
+    expect(getCafeSunStatus(false, sunnyWeather, true)).toBe('likely-sunny')
+    expect(getCafeSunStatus(true, sunnyWeather, true)).toBe('not-sunny')
     expect(getCafeSunStatus(null, sunnyWeather, true)).toBe('unknown')
+    expect(getCafeSunStatus(false, { ...sunnyWeather, cloudCover: 90 }, true)).toBe('not-sunny')
+    expect(getCafeSunStatus(false, { ...sunnyWeather, precipitation: 0.1 }, true)).toBe('not-sunny')
+    expect(getCafeSunStatus(null, { ...sunnyWeather, precipitation: 0.1 }, true, true)).toBe('not-sunny')
     expect(getCafeSunStatus(false, null, true)).toBe('unknown')
   })
 })

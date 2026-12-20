@@ -4,13 +4,9 @@ import type { Position } from './shadows'
 import type { HourlyWeather } from './weather'
 
 export type CafeSunStatus =
-  | 'sunny'
-  | 'cloudy'
-  | 'rain'
-  | 'building-shade'
-  | 'terrace-unknown'
-  | 'night'
+  | 'likely-sunny'
   | 'unknown'
+  | 'not-sunny'
 
 type Bounds = {
   west: number
@@ -99,29 +95,29 @@ export function getCafeSunStatus(
   sunIsUp: boolean,
   isCafePointInsideBuilding = false,
 ): CafeSunStatus {
-  if (!sunIsUp) return 'night'
-  if (weather && weather.precipitation !== null && weather.precipitation >= 0.1) return 'rain'
-  if (isCafePointInsideBuilding) return 'terrace-unknown'
-  if (isInBuildingShadow === true) return 'building-shade'
-  if (isInBuildingShadow === null || !weather) return 'unknown'
-  if (
+  if (!sunIsUp) return 'not-sunny'
+  if (weather && weather.precipitation !== null && weather.precipitation >= 0.1) {
+    return 'not-sunny'
+  }
+  const weatherSuggestsSun = weather !== null &&
     weather.cloudCover !== null &&
     weather.directRadiation !== null &&
     weather.cloudCover <= 70 &&
     weather.directRadiation >= 120
-  ) return 'sunny'
-  if (weather.cloudCover !== null || weather.directRadiation !== null) return 'cloudy'
+  const weatherSuggestsNoSun = weather !== null &&
+    ((weather.cloudCover !== null && weather.cloudCover > 70) ||
+      (weather.directRadiation !== null && weather.directRadiation < 120))
+  if (weatherSuggestsNoSun) return 'not-sunny'
+  if (isCafePointInsideBuilding) return 'unknown'
+  if (isInBuildingShadow === true) return 'not-sunny'
+  if (isInBuildingShadow === false && weatherSuggestsSun) return 'likely-sunny'
   return 'unknown'
 }
 
 export function getCafeSunStatusLabel(status: CafeSunStatus) {
   return {
-    sunny: 'Sun possible',
-    cloudy: 'Cloudy',
-    rain: 'Rain forecast',
-    'building-shade': 'Café point in modeled shade',
-    'terrace-unknown': 'Terrace location unknown',
-    night: 'No sun above horizon',
-    unknown: 'Sun status unavailable',
+    'likely-sunny': 'Probably sunny at café point',
+    unknown: 'Unknown',
+    'not-sunny': 'Not sunny / shade',
   }[status]
 }

@@ -29,6 +29,7 @@ import {
   getWeatherOverlay,
   type HourlyWeather,
 } from './weather'
+import { filterCafes, type OutdoorSeating } from './cafes'
 import {
   createBuildingFootprintLookup,
   createShadowLookup,
@@ -41,7 +42,6 @@ import './App.css'
 maplibregl.setWorkerUrl(mapLibreWorkerUrl)
 
 const MAP_INITIAL_CENTER: Position = [13.403013, 52.525395]
-type OutdoorSeating = 'yes' | 'no' | 'unknown'
 type CafeProperties = {
   osm_type: string
   osm_id: number
@@ -56,18 +56,6 @@ type CafeCollection = FeatureCollection<Point, CafeProperties>
 type CafeSunCollection = FeatureCollection<Point, CafeProperties & { sun_status: CafeSunStatus }>
 type SelectedCafe = { properties: CafeProperties; position: Position }
 const EMPTY_CAFES: CafeCollection = { type: 'FeatureCollection', features: [] }
-
-function filterCafes<T extends CafeProperties>(
-  cafes: FeatureCollection<Point, T>,
-  outdoorOnly: boolean,
-): FeatureCollection<Point, T> {
-  return outdoorOnly
-    ? {
-      type: 'FeatureCollection',
-      features: cafes.features.filter((cafe) => cafe.properties.outdoor_seating === 'yes'),
-    }
-    : cafes
-}
 
 function getCafeProperties(feature: maplibregl.MapGeoJSONFeature): CafeProperties | null {
   const properties = feature.properties
@@ -122,13 +110,13 @@ function makeCafePopupContent(
           : 'Café point is not in modeled building shadow'
   const weatherDescription = document.createElement('div')
   weatherDescription.textContent = weather
-    ? `${weather.cloudCover ?? '—'}% cloud · ${weather.directRadiation === null ? '—' : Math.round(weather.directRadiation)} W/m² direct radiation${weather.precipitation !== null && weather.precipitation >= 0.1 ? ` · ${weather.precipitation.toFixed(1)} mm rain` : ''}`
+    ? `Weather at café point: ${weather.cloudCover ?? '—'}% cloud · ${weather.directRadiation === null ? '—' : Math.round(weather.directRadiation)} W/m² direct radiation${weather.precipitation !== null && weather.precipitation >= 0.1 ? ` · ${weather.precipitation.toFixed(1)} mm rain` : ''}`
     : 'Weather forecast unavailable'
   const estimateNote = document.createElement('small')
-  estimateNote.textContent = 'The mapped café point may not be the outdoor seating location; trees and awnings are not modeled.'
+  estimateNote.textContent = 'This is only an estimate at the mapped café point, not the terrace. OSM has no terrace coordinates; trees and awnings are not modeled.'
   const seating = document.createElement('div')
   seating.textContent = cafe.outdoor_seating === 'yes'
-    ? 'Outdoor seating mapped'
+    ? 'Outdoor seating tagged; exact location unknown'
     : cafe.outdoor_seating === 'no'
       ? 'No outdoor seating mapped'
       : 'Outdoor seating not specified'
@@ -454,6 +442,20 @@ function App() {
             cluster: true,
             clusterMaxZoom: 14,
             clusterRadius: 42,
+            clusterProperties: {
+              likely_sunny_count: [
+                '+',
+                ['case', ['==', ['get', 'sun_status'], 'likely-sunny'], 1, 0],
+              ],
+              unknown_count: [
+                '+',
+                ['case', ['==', ['get', 'sun_status'], 'unknown'], 1, 0],
+              ],
+              not_sunny_count: [
+                '+',
+                ['case', ['==', ['get', 'sun_status'], 'not-sunny'], 1, 0],
+              ],
+            },
           })
 
           mapInstance.addLayer({
@@ -533,7 +535,14 @@ function App() {
             source: 'cafes',
             filter: ['has', 'point_count'],
             paint: {
-              'circle-color': '#b86d42',
+              'circle-color': [
+                'case',
+                ['>', ['*', ['get', 'likely_sunny_count'], 2], ['get', 'point_count']],
+                '#e9aa36',
+                ['>', ['*', ['get', 'not_sunny_count'], 2], ['get', 'point_count']],
+                '#171717',
+                '#92979b',
+              ],
               'circle-radius': [
                 'step',
                 ['get', 'point_count'],
@@ -569,19 +578,11 @@ function App() {
               'circle-color': [
                 'match',
                 ['get', 'sun_status'],
-                'sunny',
+                'likely-sunny',
                 '#e9aa36',
-                'cloudy',
-                '#91a0a4',
-                'rain',
-                '#4f8fc2',
-                'building-shade',
-                '#555963',
-                'terrace-unknown',
-                '#b89c6b',
-                'night',
-                '#252b3a',
-                '#8a8175',
+                'not-sunny',
+                '#171717',
+                '#92979b',
               ],
               'circle-radius': [
                 'interpolate',
@@ -987,11 +988,11 @@ function App() {
                 checked={outdoorSeatingOnly}
                 onChange={(event) => setOutdoorSeatingOnly(event.target.checked)}
               />
-              Outdoor seating only
+              Only confirmed outdoor seating
             </label>
             <span>{visibleCafes.features.length.toLocaleString('en')} cafés</span>
             <small>
-              Click cafés for sun details · gold = sun possible · gray = clouds · blue = rain · dark = modeled shade · beige = terrace unknown · taupe = unavailable ·{' '}
+              Yellow = probably sunny · gray = unknown · black = not sunny / shade; clusters use the majority (otherwise gray) ·{' '}
               <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
                 © OpenStreetMap contributors · ODbL
               </a>
