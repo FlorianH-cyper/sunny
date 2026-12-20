@@ -275,6 +275,40 @@
   vertical-align: -1px;
 }
 
+.cafe-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  color: #777064;
+  font-size: 11px;
+}
+
+.cafe-controls label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #3e403f;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.cafe-controls input {
+  margin: 0;
+  accent-color: #478b58;
+}
+
+.cafe-controls small {
+  margin-left: auto;
+  color: #989184;
+  font-size: 10px;
+}
+
+.cafe-controls a {
+  color: inherit;
+}
+
 .preset-row {
   display: grid;
   grid-template-columns: 52px 52px 1fr;
@@ -393,6 +427,17 @@ footer span + span::before {
     align-items: flex-start;
     flex-direction: column;
     gap: 3px;
+  }
+
+  .cafe-controls {
+    flex-wrap: wrap;
+    column-gap: 10px;
+    row-gap: 4px;
+  }
+
+  .cafe-controls small {
+    width: 100%;
+    margin-left: 0;
   }
 
   .sun-values {

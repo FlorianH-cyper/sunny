@@ -17,6 +17,8 @@ Die Karte deckt sämtliche 97 amtlichen Berliner Ortsteile ab. Sie startet am AO
 
 Ein Kartenklick setzt den Wetter-Prüfpunkt. Für diesen Punkt zeigt Open-Meteo stündliche Bewölkung, Niederschlag und direkte Einstrahlung für gestern und die kommenden sieben Tage. Eine dezente Kartenfärbung wird bei Bewölkung stärker und bei Regen bläulicher; die dunklen Flächen bleiben die geometrischen Gebäudeschatten. Wetterdaten sind eine regionale Prognose, keine Garantie für tatsächliche Sonne am markierten Ort. Beim Abruf werden die Koordinaten an Open-Meteo übermittelt.
 
+Cafés stammen aus einem OpenStreetMap-Overpass-Snapshot vom 20.12.2026 (`amenity=cafe`; 2.611 eindeutige Einträge). Cafés mit erfasstem Außenbereich sind standardmäßig sichtbar; „Outdoor seating only“ lässt sich ausschalten, um auch Cafés mit fehlender oder negativer Angabe einzublenden. Fehlende OSM-Angaben werden nicht als „kein Außenbereich“ interpretiert. Café-Daten stehen unter der ODbL; die Kartenansicht verlinkt auf die OpenStreetMap-Attribution.
+
 ## Datenabdeckung
 
 - Ortsteilgrenzen: [ALKIS Berlin Ortsteile](https://gdi.berlin.de/services/wfs/alkis_ortsteile), Layer `alkis_ortsteile:ortsteile`
