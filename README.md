@@ -13,7 +13,7 @@ npm test
 npm run dev
 ```
 
-Die Karte deckt die amtlichen Berliner Ortsteile Mitte und Prenzlauer Berg ab. Sie startet am AOK-Gebäude in der Rosenthaler Straße mit sichtbaren Gebäudedetails und Schatten; die restlichen Bereiche sind durch Verschieben und Zoomen erreichbar. Die Ortsteilgrenzen werden als GeoJSON mitgeliefert, Gebäudegrundrisse und Höhen-Teilflächen live aus den Berliner WFS-Diensten geladen. Der frühere AOK-Ausschnitt bleibt als Regressionstest für die Schattenberechnung erhalten.
+Die Karte deckt sämtliche 97 amtlichen Berliner Ortsteile ab. Sie startet am AOK-Gebäude in der Rosenthaler Straße mit sichtbaren Gebäudedetails und Schatten; alle Berliner Bereiche sind durch Verschieben und Zoomen erreichbar. Die Ortsteilgrenzen werden als GeoJSON mitgeliefert, Gebäudegrundrisse und Höhen-Teilflächen live aus den Berliner WFS-Diensten geladen. Der frühere AOK-Ausschnitt bleibt als Regressionstest für die Schattenberechnung erhalten.
 
 ## Datenabdeckung
 
@@ -27,8 +27,8 @@ Die Karte deckt die amtlichen Berliner Ortsteile Mitte und Prenzlauer Berg ab. S
 
 ## Weiterentwicklung
 
-- Gekacheltes Caching kann wiederholte WFS-Abfragen beim Schwenken reduzieren.
-- Für sehr niedrige Sonnenstände wäre ein größerer, dynamischer Schattenpuffer nötig; dieser sollte mit einer Obergrenze versehen werden, um die Datenabfrage klein zu halten.
+- Die sichtbaren Gebäudedaten werden in maximal 64 räumlichen 500-m-Kacheln zwischengespeichert; beim erneuten Besuch einer Kachel werden keine neuen WFS-Abfragen gestartet.
+- Bei Sonnenhöhen unter etwa 7 Grad wächst der Schattenpuffer aus der angenommenen maximalen Gebäudehöhe von 30 m. Er ist auf 2.000 m begrenzt, damit tiefer Sonnenstand nicht zu unkontrolliert großen WFS-Abfragen führt.
 
 ## Funktionsprinzip
 

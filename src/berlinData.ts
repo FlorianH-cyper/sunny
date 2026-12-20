@@ -46,8 +46,13 @@ export const FOCUS_BUILDING_ID = 'gebaeude.DEBE01YYK0000CKe'
 export const MIN_DATA_ZOOM = 15.5
 export const MAX_WFS_FEATURES = 5000
 export const SHADOW_BUFFER_METERS = 250
+export const MAX_SHADOW_BUFFER_METERS = 2000
+export const MAX_BUILDING_HEIGHT_METERS = 30
 const REGION_CONTEXT_METERS = 400
 const SPATIAL_CELL_SIZE = 0.00025
+export const BUILDING_CACHE_TILE_METERS = 500
+export const BUILDING_CACHE_MAX_TILES = 64
+const CACHE_GRID_ORIGIN: Position = [13, 52]
 
 const WFS_ENDPOINTS = {
   footprints: {
@@ -277,6 +282,138 @@ export async function fetchBerlinBuildingData(
   }
 }
 
+type BuildingDataFetcher = (
+  bounds: Bounds,
+  signal: AbortSignal,
+) => Promise<BerlinDataResult>
+
+export type BuildingDataCacheEntry =
+  | { status: 'pending'; promise: Promise<BerlinDataResult> }
+  | { status: 'ready'; result: BerlinDataResult }
+
+export class BuildingDataCache {
+  private readonly entries = new Map<string, BuildingDataCacheEntry>()
+  private readonly controllers = new Map<string, AbortController>()
+  private readonly fetcher: BuildingDataFetcher
+
+  constructor(fetcher: BuildingDataFetcher = fetchBerlinBuildingData) {
+    this.fetcher = fetcher
+  }
+
+  get(key: string, bounds: Bounds): Promise<BerlinDataResult> {
+    const existing = this.entries.get(key)
+    if (existing) {
+      this.entries.delete(key)
+      this.entries.set(key, existing)
+      return existing.status === 'pending' ? existing.promise : Promise.resolve(existing.result)
+    }
+
+    const controller = new AbortController()
+    this.controllers.set(key, controller)
+    const promise = this.fetcher(bounds, controller.signal)
+      .then((result) => {
+        this.controllers.delete(key)
+        this.entries.delete(key)
+        this.entries.set(key, { status: 'ready', result })
+        this.prune()
+        return result
+      })
+      .catch((error) => {
+        this.controllers.delete(key)
+        this.entries.delete(key)
+        throw error
+      })
+    this.entries.set(key, { status: 'pending', promise })
+    this.prune()
+    return promise
+  }
+
+  abortAll() {
+    this.controllers.forEach((controller) => controller.abort())
+    this.controllers.clear()
+  }
+
+  private prune() {
+    while (this.entries.size > BUILDING_CACHE_MAX_TILES) {
+      const oldestKey = this.entries.keys().next().value
+      if (typeof oldestKey !== 'string') break
+      this.controllers.get(oldestKey)?.abort()
+      this.controllers.delete(oldestKey)
+      this.entries.delete(oldestKey)
+    }
+  }
+
+  clear() {
+    this.abortAll()
+    this.entries.clear()
+  }
+}
+
+export type DataTile = {
+  key: string
+  bounds: Bounds
+}
+
+export function getDynamicShadowBuffer(sunAltitudeDegrees: number): number {
+  if (!Number.isFinite(sunAltitudeDegrees) || sunAltitudeDegrees <= 0) {
+    return MAX_SHADOW_BUFFER_METERS
+  }
+  const altitudeRadians = sunAltitudeDegrees * Math.PI / 180
+  const geometricBuffer = MAX_BUILDING_HEIGHT_METERS / Math.tan(altitudeRadians)
+  return Math.round(Math.min(
+    MAX_SHADOW_BUFFER_METERS,
+    Math.max(SHADOW_BUFFER_METERS, geometricBuffer),
+  ))
+}
+
+export function getBuildingDataTiles(
+  viewport: Bounds,
+  shadowBufferMeters = SHADOW_BUFFER_METERS,
+): DataTile[] {
+  const latitude = (viewport.south + viewport.north) / 2
+  const tileSize = {
+    latitude: BUILDING_CACHE_TILE_METERS / 111_320,
+    longitude: BUILDING_CACHE_TILE_METERS / (111_320 * Math.cos(radians(latitude))),
+  }
+  const westIndex = Math.floor((viewport.west - CACHE_GRID_ORIGIN[0]) / tileSize.longitude)
+  const eastIndex = Math.floor((viewport.east - CACHE_GRID_ORIGIN[0]) / tileSize.longitude)
+  const southIndex = Math.floor((viewport.south - CACHE_GRID_ORIGIN[1]) / tileSize.latitude)
+  const northIndex = Math.floor((viewport.north - CACHE_GRID_ORIGIN[1]) / tileSize.latitude)
+  const tiles: DataTile[] = []
+
+  for (let longitudeIndex = westIndex; longitudeIndex <= eastIndex; longitudeIndex += 1) {
+    for (let latitudeIndex = southIndex; latitudeIndex <= northIndex; latitudeIndex += 1) {
+      const tile = {
+        west: CACHE_GRID_ORIGIN[0] + longitudeIndex * tileSize.longitude,
+        south: CACHE_GRID_ORIGIN[1] + latitudeIndex * tileSize.latitude,
+        east: CACHE_GRID_ORIGIN[0] + (longitudeIndex + 1) * tileSize.longitude,
+        north: CACHE_GRID_ORIGIN[1] + (latitudeIndex + 1) * tileSize.latitude,
+      }
+      tiles.push({
+        key: `${longitudeIndex}:${latitudeIndex}:${Math.ceil(shadowBufferMeters / 100) * 100}`,
+        bounds: expandBounds(tile, shadowBufferMeters),
+      })
+    }
+  }
+  return tiles
+}
+
+export function mergeBuildingDataResults(results: BerlinDataResult[]): BuildingData | null {
+  if (results.some((result) => result.status === 'too-dense')) return null
+  const buildings = new Map<string, Building>()
+  const shadowParts = new Map<string, ShadowPart>()
+
+  results.forEach((result) => {
+    if (result.status !== 'ready') return
+    result.data.buildings.forEach((building) => buildings.set(building.id, building))
+    result.data.shadowParts.forEach((shadowPart) => shadowParts.set(shadowPart.id, shadowPart))
+  })
+  return {
+    buildings: [...buildings.values()],
+    shadowParts: [...shadowParts.values()],
+  }
+}
+
 export function getGeoJsonBounds(collection: FeatureCollection): Bounds {
   const bounds = {
     west: Number.POSITIVE_INFINITY,
@@ -325,8 +462,12 @@ function expandBounds(bounds: Bounds, meters: number): Bounds {
   }
 }
 
-export function getViewportQueryBounds(viewport: Bounds, region: Bounds): Bounds | null {
-  const requested = expandBounds(viewport, SHADOW_BUFFER_METERS)
+export function getViewportQueryBounds(
+  viewport: Bounds,
+  region: Bounds,
+  shadowBufferMeters = SHADOW_BUFFER_METERS,
+): Bounds | null {
+  const requested = expandBounds(viewport, shadowBufferMeters)
   const allowed = expandBounds(region, REGION_CONTEXT_METERS)
   const bounds = {
     west: Math.max(requested.west, allowed.west),

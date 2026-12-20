@@ -11,12 +11,14 @@ import {
   type Position,
 } from './shadows'
 import {
+  BuildingDataCache,
   boundsContain,
-  fetchBerlinBuildingData,
+  getDynamicShadowBuffer,
+  getBuildingDataTiles,
   getGeoJsonBounds,
   getViewportQueryBounds,
-  MAX_WFS_FEATURES,
   MIN_DATA_ZOOM,
+  mergeBuildingDataResults,
   type Bounds,
   type Building,
   type ShadowPart,
@@ -162,9 +164,10 @@ function App() {
   const [dataStatus, setDataStatus] = useState<
     'loading-boundary' | 'zoom' | 'loading' | 'ready' | 'too-dense' | 'outside' | 'error'
   >('loading-boundary')
-  const [dataMessage, setDataMessage] = useState('Loading official neighborhood boundaries.')
   const buildingsRef = useRef<Building[]>([])
   const shadowPartsRef = useRef<ShadowPart[]>([])
+  const buildingDataCache = useRef(new BuildingDataCache())
+  const reloadBuildingData = useRef<(() => void) | null>(null)
 
   useEffect(() => {
     buildingsRef.current = buildings
@@ -224,6 +227,7 @@ function App() {
 
     const clearBuildings = () => {
       buildingRequest?.abort()
+      buildingDataCache.current.abortAll()
       requestId += 1
       loadedBounds = null
       buildingsRef.current = []
@@ -375,23 +379,22 @@ function App() {
 
           const loadForViewport = async () => {
             const viewport = mapInstance.getBounds()
+            const shadowBufferMeters = getDynamicShadowBuffer(sunAltitudeRef.current * 180 / Math.PI)
             const requestedBounds = getViewportQueryBounds({
               west: viewport.getWest(),
               south: viewport.getSouth(),
               east: viewport.getEast(),
               north: viewport.getNorth(),
-            }, regionBounds)
+            }, regionBounds, shadowBufferMeters)
 
             if (!requestedBounds) {
               clearVisibleData()
               setDataStatus('outside')
-              setDataMessage('The building layer covers Mitte and Prenzlauer Berg, plus a small shadow context.')
               return
             }
             if (mapInstance.getZoom() < MIN_DATA_ZOOM) {
               clearVisibleData()
               setDataStatus('zoom')
-              setDataMessage('Zoom in to load building footprints and calculate their shadows.')
               return
             }
             if (loadedBounds && boundsContain(loadedBounds, requestedBounds)) return
@@ -401,35 +404,37 @@ function App() {
             buildingRequest = controller
             const currentRequestId = ++requestId
             setDataStatus('loading')
-            setDataMessage('Loading official building footprints and height sections.')
             try {
-              const result = await fetchBerlinBuildingData(requestedBounds, controller.signal)
+              const tiles = getBuildingDataTiles(requestedBounds, shadowBufferMeters)
+              const tileResults = await Promise.all(
+                tiles.map((tile) => buildingDataCache.current.get(tile.key, tile.bounds)),
+              )
               if (cancelled || controller.signal.aborted || currentRequestId !== requestId) return
-              if (result.status === 'too-dense') {
+              if (tileResults.some((result) => result.status === 'too-dense')) {
                 clearVisibleData()
                 setDataStatus('too-dense')
-                setDataMessage(
-                  `This view contains more than ${new Intl.NumberFormat('en').format(MAX_WFS_FEATURES)} records. Zoom in to load the buildings reliably.`,
-                )
                 return
               }
 
-              buildingsRef.current = result.data.buildings
-              shadowPartsRef.current = result.data.shadowParts
-              setBuildings(result.data.buildings)
-              setShadowParts(result.data.shadowParts)
-              setSelectedBuilding(result.data.buildings.find((building) => building.focus) ?? null)
+              const mergedData = mergeBuildingDataResults(tileResults)
+              if (!mergedData) {
+                clearVisibleData()
+                setDataStatus('too-dense')
+                return
+              }
+
+              buildingsRef.current = mergedData.buildings
+              shadowPartsRef.current = mergedData.shadowParts
+              setBuildings(mergedData.buildings)
+              setShadowParts(mergedData.shadowParts)
+              setSelectedBuilding(mergedData.buildings.find((building) => building.focus) ?? null)
               loadedBounds = requestedBounds
               setDataStatus('ready')
-              setDataMessage(
-                `${result.data.buildings.length.toLocaleString('en')} footprints and ${result.data.shadowParts.length.toLocaleString('en')} measured height sections loaded.`,
-              )
             } catch (error) {
               if (controller.signal.aborted || cancelled || currentRequestId !== requestId) return
               console.error(error)
               clearVisibleData()
               setDataStatus('error')
-              setDataMessage('Berlin building data could not be loaded. Please try moving the map again.')
             }
           }
 
@@ -473,13 +478,15 @@ function App() {
           mapInstance.on('moveend', () => {
             void loadForViewport()
           })
+          reloadBuildingData.current = () => {
+            void loadForViewport()
+          }
           void loadForViewport()
         })
       } catch (error) {
         if (boundaryRequest.signal.aborted || cancelled) return
         console.error(error)
         setDataStatus('error')
-        setDataMessage('Official neighborhood boundaries could not be loaded.')
       }
     }
 
@@ -492,6 +499,7 @@ function App() {
       hoverPopup.current?.remove()
       nextMap?.remove()
       map.current = null
+      reloadBuildingData.current = null
     }
   }, [])
 
@@ -511,6 +519,10 @@ function App() {
     }
   }, [selectedDate, sunAltitude, buildings, shadowParts])
 
+  useEffect(() => {
+    reloadBuildingData.current?.()
+  }, [selectedDate])
+
   function setToNow() {
     const now = new Date()
     setDateValue(now.toISOString().slice(0, 10))
@@ -525,22 +537,22 @@ function App() {
     () => Array.from({ length: 69 }, (_, index) => 300 + index * 15),
     [],
   )
-  const dataHeading = {
-    'loading-boundary': 'Preparing map coverage',
-    zoom: 'Mitte & Prenzlauer Berg',
-    loading: 'Loading building data',
+  const mapStatus = {
+    'loading-boundary': 'Preparing map…',
+    zoom: 'Berlin · zoom in to load building shadows',
+    loading: 'Loading building data…',
     ready: `${buildings.length.toLocaleString('en')} buildings visible`,
     'too-dense': 'Zoom in for building detail',
-    outside: 'Outside the selected area',
+    outside: 'Outside Berlin coverage',
     error: 'Building data unavailable',
   }[dataStatus]
 
   return (
     <main className="app-shell">
       <header className="topbar">
-        <div>
-          <p className="eyebrow">Berlin shadow prototype</p>
+        <div className="brand">
           <h1>Sunny</h1>
+          <p className="map-status" aria-live="polite">{mapStatus}</p>
         </div>
         <div
           className="sun-indicator"
@@ -573,20 +585,13 @@ function App() {
       <section className="map-wrap" aria-label="Berlin shadow map">
         <div ref={mapContainer} className="map" />
 
-        <aside className="info-card" aria-live="polite">
-          <p className="info-label">{selectedBuilding ? 'Selected building' : 'Map coverage'}</p>
-          {selectedBuilding ? (
-            <>
-              <h2>{selectedBuilding.name}</h2>
-              <p><strong>{getHeightDescription(selectedBuilding)}</strong></p>
-            </>
-          ) : (
-            <>
-              <h2>{dataHeading}</h2>
-              <p>{dataMessage}</p>
-            </>
-          )}
-        </aside>
+        {selectedBuilding && (
+          <aside className="info-card" aria-live="polite">
+            <p className="info-label">Selected building</p>
+            <h2>{selectedBuilding.name}</h2>
+            <p><strong>{getHeightDescription(selectedBuilding)}</strong></p>
+          </aside>
+        )}
 
         <div className="control-card">
           <div className="control-row">
@@ -635,7 +640,7 @@ function App() {
       <footer>
         <span>2D extrusions from measured height sections</span>
         <span>No terrain, clouds, trees, or roof detail</span>
-        <span>Official Berlin WFS · shadows use a 250 m data buffer</span>
+        <span>Official Berlin WFS · shadow buffer adapts to sun height (250–2,000 m)</span>
       </footer>
     </main>
   )
