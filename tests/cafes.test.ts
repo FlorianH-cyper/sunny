@@ -50,7 +50,7 @@ describe('OpenStreetMap Berlin café dataset', () => {
       .toEqual(['yes'])
   })
 
-  it('includes restaurants with unknown seating but excludes explicit no tags', () => {
+  it('applies the confirmed-outdoor filter to restaurants while always excluding explicit no tags', () => {
     const seatingValues: CafeProperties['outdoor_seating'][] = ['yes', 'unknown', 'no']
     const sample: FeatureCollection<Point, Pick<CafeProperties, 'outdoor_seating'>> = {
       type: 'FeatureCollection',
@@ -61,7 +61,9 @@ describe('OpenStreetMap Berlin café dataset', () => {
       })),
     }
 
-    expect(filterRestaurants(sample).features.map((restaurant) => restaurant.properties.outdoor_seating))
+    expect(filterRestaurants(sample, false).features.map((restaurant) => restaurant.properties.outdoor_seating))
       .toEqual(['yes', 'unknown'])
+    expect(filterRestaurants(sample, true).features.map((restaurant) => restaurant.properties.outdoor_seating))
+      .toEqual(['yes'])
   })
 })

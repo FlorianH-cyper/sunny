@@ -17,11 +17,13 @@ export function filterCafes<T extends { outdoor_seating: OutdoorSeating }>(
 
 export function filterRestaurants<T extends { outdoor_seating: OutdoorSeating }>(
   restaurants: FeatureCollection<Point, T>,
+  confirmedOutdoorOnly = false,
 ): FeatureCollection<Point, T> {
   return {
     type: 'FeatureCollection',
     features: restaurants.features.filter(({ properties }) =>
-      properties.outdoor_seating !== 'no'
+      properties.outdoor_seating !== 'no' &&
+      (!confirmedOutdoorOnly || properties.outdoor_seating === 'yes')
     ),
   }
 }

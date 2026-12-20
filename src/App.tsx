@@ -59,7 +59,9 @@ type VenueProperties = VenueBaseProperties & { venue_type: VenueType }
 type VenueCollection = FeatureCollection<Point, VenueProperties>
 type VenueSunCollection = FeatureCollection<Point, VenueProperties & { sun_status: CafeSunStatus }>
 type SelectedVenue = { properties: VenueProperties; position: Position }
+type CameraBookmark = { center: Position; zoom: number; pitch: number; bearing: number }
 const EMPTY_VENUES: VenueCollection = { type: 'FeatureCollection', features: [] }
+const BERLIN_OVERVIEW_CENTER: Position = [13.405, 52.52]
 
 function addVenueType(
   collection: FeatureCollection<Point, VenueBaseProperties>,
@@ -193,12 +195,116 @@ function formatTime(date: Date) {
   }).format(date)
 }
 
-function formatDate(date: Date) {
-  return new Intl.DateTimeFormat('de-DE', {
-    weekday: 'short',
-    day: 'numeric',
+function dateFromValue(value: string) {
+  const [year, month, day] = value.split('-').map(Number)
+  return new Date(year, month - 1, day)
+}
+
+function dateToValue(date: Date) {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function DatePicker({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const [isOpen, setIsOpen] = useState(false)
+  const [visibleMonth, setVisibleMonth] = useState(() => dateFromValue(value))
+  const pickerRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const selectedDate = dateFromValue(value)
+  const monthStart = new Date(visibleMonth.getFullYear(), visibleMonth.getMonth(), 1)
+  const daysInMonth = new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() + 1, 0).getDate()
+  const weekdayOffset = (monthStart.getDay() + 6) % 7
+  const monthLabel = new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric' }).format(monthStart)
+  const dateLabel = new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit',
     month: 'short',
-  }).format(date)
+    year: 'numeric',
+  }).format(selectedDate)
+
+  useEffect(() => {
+    if (!isOpen) return
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (event.target instanceof Node && !pickerRef.current?.contains(event.target)) {
+        setIsOpen(false)
+      }
+    }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsOpen(false)
+        triggerRef.current?.focus()
+      }
+    }
+    window.addEventListener('pointerdown', closeOnOutsideClick)
+    window.addEventListener('keydown', closeOnEscape)
+    return () => {
+      window.removeEventListener('pointerdown', closeOnOutsideClick)
+      window.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [isOpen])
+
+  function changeMonth(offset: number) {
+    setVisibleMonth((month) => new Date(month.getFullYear(), month.getMonth() + offset, 1))
+  }
+
+  return (
+    <div className="date-picker-field" ref={pickerRef}>
+      <span id="date-picker-label">Date</span>
+      <button
+        ref={triggerRef}
+        className="date-picker-trigger"
+        type="button"
+        aria-label={`Date: ${dateLabel}`}
+        aria-haspopup="dialog"
+        aria-expanded={isOpen}
+        onClick={() => {
+          if (!isOpen) setVisibleMonth(selectedDate)
+          setIsOpen((open) => !open)
+        }}
+      >
+        {dateLabel}
+        <span aria-hidden="true">▾</span>
+      </button>
+      {isOpen && (
+        <div className="date-picker-popover" role="dialog" aria-label="Choose a date">
+          <div className="date-picker-header">
+            <button type="button" aria-label="Previous month" onClick={() => changeMonth(-1)}>‹</button>
+            <strong>{monthLabel}</strong>
+            <button type="button" aria-label="Next month" onClick={() => changeMonth(1)}>›</button>
+          </div>
+          <div className="date-picker-weekdays" aria-hidden="true">
+            {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => <span key={day}>{day}</span>)}
+          </div>
+          <div className="date-picker-days">
+            {Array.from({ length: weekdayOffset }, (_, index) => (
+              <span className="date-picker-empty" key={`empty-${index}`} />
+            ))}
+            {Array.from({ length: daysInMonth }, (_, index) => {
+              const day = index + 1
+              const date = new Date(visibleMonth.getFullYear(), visibleMonth.getMonth(), day)
+              const dateValue = dateToValue(date)
+              const isSelected = dateValue === value
+              return (
+                <button
+                  className={isSelected ? 'is-selected' : undefined}
+                  type="button"
+                  key={day}
+                  aria-pressed={isSelected}
+                  onClick={() => {
+                    onChange(dateValue)
+                    setIsOpen(false)
+                  }}
+                >
+                  {day}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  )
 }
 
 function App() {
@@ -209,6 +315,7 @@ function App() {
   const shadowFadeFrame = useRef<number | null>(null)
   const selectedVenuePulseFrame = useRef<number | null>(null)
   const is3DRef = useRef(true)
+  const savedCamera = useRef<CameraBookmark | null>(null)
   const shadowWorker = useRef<Worker | null>(null)
   const shadowRequestId = useRef(0)
   const shadowDataVersion = useRef(0)
@@ -217,6 +324,8 @@ function App() {
   const [weatherLocation, setWeatherLocation] = useState<Position>(MAP_INITIAL_CENTER)
   const [mapReady, setMapReady] = useState(false)
   const [is3D, setIs3D] = useState(true)
+  const [canReturnToCamera, setCanReturnToCamera] = useState(false)
+  const [showMapInfo, setShowMapInfo] = useState(false)
   const [venueType, setVenueType] = useState<VenueType>('cafe')
   const [venues, setVenues] = useState<VenueCollection>(EMPTY_VENUES)
   const [outdoorSeatingOnly, setOutdoorSeatingOnly] = useState(true)
@@ -249,6 +358,93 @@ function App() {
     is3DRef.current = is3D
   }, [is3D])
 
+  useEffect(() => {
+    if (!showMapInfo) return
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setShowMapInfo(false)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [showMapInfo])
+
+  function saveCameraBeforeFocus(currentMap = map.current) {
+    if (!currentMap || savedCamera.current) return
+    const center = currentMap.getCenter()
+    savedCamera.current = {
+      center: [center.lng, center.lat],
+      zoom: currentMap.getZoom(),
+      pitch: currentMap.getPitch(),
+      bearing: currentMap.getBearing(),
+    }
+    setCanReturnToCamera(true)
+  }
+
+  function focusVenue(venue: SelectedVenue, currentMap = map.current) {
+    if (!currentMap) return
+    saveCameraBeforeFocus(currentMap)
+    setSelectedVenue(venue)
+    currentMap.easeTo({
+      center: venue.position,
+      zoom: Math.max(currentMap.getZoom(), 18),
+      pitch: is3DRef.current ? 58 : 0,
+      bearing: is3DRef.current ? -18 : 0,
+      duration: 850,
+    })
+  }
+
+  function clearVenueFocus() {
+    savedCamera.current = null
+    setCanReturnToCamera(false)
+    setSelectedVenue(null)
+    popup.current?.remove()
+  }
+
+  function goToOverview() {
+    const currentMap = map.current
+    if (!currentMap) return
+    clearVenueFocus()
+    currentMap.easeTo({
+      center: BERLIN_OVERVIEW_CENTER,
+      zoom: 11.5,
+      pitch: is3DRef.current ? 25 : 0,
+      bearing: 0,
+      duration: 900,
+    })
+  }
+
+  function goToBuildingView() {
+    const currentMap = map.current
+    if (!currentMap) return
+    clearVenueFocus()
+    is3DRef.current = true
+    setIs3D(true)
+    currentMap.easeTo({
+      zoom: MIN_DATA_ZOOM,
+      pitch: 58,
+      bearing: -18,
+      duration: 800,
+    })
+  }
+
+  function returnToSavedCamera() {
+    const currentMap = map.current
+    const camera = savedCamera.current
+    if (!currentMap || !camera) return
+    currentMap.easeTo({ ...camera, duration: 800 })
+    clearVenueFocus()
+  }
+
+  function toggle3DView() {
+    const nextIs3D = !is3DRef.current
+    is3DRef.current = nextIs3D
+    setIs3D(nextIs3D)
+    map.current?.easeTo({
+      pitch: nextIs3D ? 58 : 0,
+      bearing: nextIs3D ? -18 : 0,
+      duration: 700,
+    })
+  }
+
   const selectedDate = useMemo(() => {
     const [year, month, day] = dateValue.split('-').map(Number)
     const date = new Date(year, month - 1, day)
@@ -276,7 +472,7 @@ function App() {
   const visibleVenues = useMemo(
     () => venueType === 'cafe'
       ? filterCafes(activeVenues, outdoorSeatingOnly)
-      : filterRestaurants(activeVenues),
+      : filterRestaurants(activeVenues, outdoorSeatingOnly),
     [activeVenues, outdoorSeatingOnly, venueType],
   )
 
@@ -828,14 +1024,7 @@ function App() {
             const position: Position = feature.geometry.type === 'Point'
               ? feature.geometry.coordinates as Position
               : [event.lngLat.lng, event.lngLat.lat]
-            setSelectedVenue({ properties: venue, position })
-            mapInstance.easeTo({
-              center: position,
-              zoom: Math.max(mapInstance.getZoom(), 18),
-              pitch: is3DRef.current ? 58 : 0,
-              bearing: is3DRef.current ? -18 : 0,
-              duration: 850,
-            })
+            focusVenue({ properties: venue, position }, mapInstance)
           })
           mapInstance.on('mouseenter', 'venue-clusters', () => {
             mapInstance.getCanvas().style.cursor = 'pointer'
@@ -957,11 +1146,6 @@ function App() {
 
     currentMap.setLayoutProperty('buildings', 'visibility', is3D ? 'none' : 'visible')
     currentMap.setLayoutProperty('buildings-3d', 'visibility', is3D ? 'visible' : 'none')
-    currentMap.easeTo({
-      pitch: is3D ? 58 : 0,
-      bearing: is3D ? -18 : 0,
-      duration: 700,
-    })
   }, [is3D, mapReady])
 
   function setToNow() {
@@ -974,10 +1158,6 @@ function App() {
     setMinuteValue(12 * 60)
   }
 
-  const hourOptions = useMemo(
-    () => Array.from({ length: 69 }, (_, index) => 300 + index * 15),
-    [],
-  )
   const mapStatus = {
     'loading-boundary': 'Preparing map…',
     zoom: 'Berlin · zoom in to load building shadows',
@@ -1002,6 +1182,13 @@ function App() {
       : weatherAtSelectedTime
         ? `${weatherAtSelectedTime.cloudCover ?? '—'}% cloud · ${weatherAtSelectedTime.directRadiation === null ? '—' : Math.round(weatherAtSelectedTime.directRadiation)} W/m² direct${weatherAtSelectedTime.precipitation !== null && weatherAtSelectedTime.precipitation >= 0.1 ? ` · ${weatherAtSelectedTime.precipitation.toFixed(1)} mm rain` : ''}`
         : 'No forecast for this date'
+  const weatherHeaderSummary = weatherStatus === 'loading'
+    ? 'Loading…'
+    : weatherStatus === 'error'
+      ? 'Unavailable'
+      : weatherAtSelectedTime
+        ? `${weatherAtSelectedTime.cloudCover ?? '—'}% cloud${weatherAtSelectedTime.precipitation !== null && weatherAtSelectedTime.precipitation >= 0.1 ? ` · ${weatherAtSelectedTime.precipitation.toFixed(1)} mm rain` : ''}`
+        : 'No forecast'
   const weatherOverlay = getWeatherOverlay(
     weatherStatus === 'ready' ? weatherAtSelectedTime : null,
   )
@@ -1035,7 +1222,7 @@ function App() {
   const visibleVenuesWithSunStatus = useMemo(
     () => venueType === 'cafe'
       ? filterCafes(venuesWithSunStatus, outdoorSeatingOnly)
-      : filterRestaurants(venuesWithSunStatus),
+      : filterRestaurants(venuesWithSunStatus, outdoorSeatingOnly),
     [outdoorSeatingOnly, venueType, venuesWithSunStatus],
   )
   const selectedVenueInsideBuilding = selectedVenue &&
@@ -1182,6 +1369,7 @@ function App() {
           <h1>Sunny</h1>
           <p className="map-status" aria-live="polite">{mapStatus}</p>
         </div>
+        <div className="header-filters">
         <label className="venue-type-filter">
           <span>Show</span>
           <select
@@ -1199,29 +1387,46 @@ function App() {
             <option value="restaurant">Restaurants</option>
           </select>
         </label>
-        <div
-          className="sun-indicator"
-          role="img"
-          aria-label={`Sun altitude ${sunAltitude.toFixed(1)} degrees at ${formatTime(selectedDate)}`}
-        >
-          <svg className="sun-plot" viewBox="0 0 280 72" aria-hidden="true">
-            <path
-              className="sun-trajectory"
-              d={`M ${sunriseX} ${horizonY} Q ${(sunriseX + sunsetX) / 2} ${arcControlY} ${sunsetX} ${horizonY}`}
-            />
-            <line className="sun-horizon" x1="10" y1={horizonY} x2="270" y2={horizonY} />
-            <line className="sun-height" x1={sunX} y1={horizonY} x2={sunX} y2={sunY} />
-            <g
-              className="sun-marker"
-              style={{ transform: `translate(${sunX}px, ${sunY}px)` }}
-            >
-              <path d="M0 -12v4 M0 8v4 M-12 0h4 M8 0h4 M-8.5 -8.5l3 3 M5.5 5.5l3 3 M8.5 -8.5l-3 3 M-5.5 5.5l-3 3" />
-              <circle r="6" />
-            </g>
-          </svg>
-          <div className="sun-readout">
-            <strong>{sunAltitude.toFixed(1)}°</strong>
-            <span>sun height</span>
+        <label className="outdoor-seating-filter" title="Only confirmed outdoor seating">
+          <input
+            type="checkbox"
+            checked={outdoorSeatingOnly}
+            onChange={(event) => setOutdoorSeatingOnly(event.target.checked)}
+          />
+          <span className="outdoor-filter-full">Only confirmed outdoor seating</span>
+          <span className="outdoor-filter-short">Outdoor only</span>
+        </label>
+        </div>
+        <div className="header-sun-weather">
+          <div
+            className="sun-indicator"
+            role="img"
+            aria-label={`Sun path at ${formatTime(selectedDate)}`}
+          >
+            <svg className="sun-plot" viewBox="0 0 280 72" aria-hidden="true">
+              <path
+                className="sun-trajectory"
+                d={`M ${sunriseX} ${horizonY} Q ${(sunriseX + sunsetX) / 2} ${arcControlY} ${sunsetX} ${horizonY}`}
+              />
+              <line className="sun-horizon" x1="10" y1={horizonY} x2="270" y2={horizonY} />
+              <line className="sun-height" x1={sunX} y1={horizonY} x2={sunX} y2={sunY} />
+              <g
+                className="sun-marker"
+                style={{ transform: `translate(${sunX}px, ${sunY}px)` }}
+              >
+                <path d="M0 -12v4 M0 8v4 M-12 0h4 M8 0h4 M-8.5 -8.5l3 3 M5.5 5.5l3 3 M8.5 -8.5l-3 3 M-5.5 5.5l-3 3" />
+                <circle r="6" />
+              </g>
+            </svg>
+          </div>
+          <div
+            className="weather-header-pill"
+            title={weatherSummary}
+            aria-label={`Weather at ${formatTime(selectedDate)}: ${weatherSummary}`}
+            aria-live="polite"
+          >
+            <span className={`weather-header-dot ${weatherStatus}`} aria-hidden="true" />
+            <span>{weatherHeaderSummary}</span>
           </div>
         </div>
         <div className="status-pill">
@@ -1245,20 +1450,76 @@ function App() {
           className="view-mode-button"
           aria-label={is3D ? 'Switch to 2D map view' : 'Switch to 3D map view'}
           aria-pressed={is3D}
-          onClick={() => setIs3D((current) => !current)}
+          onClick={toggle3DView}
         >
           <span className="view-mode-icon" aria-hidden="true">{is3D ? '3D' : '2D'}</span>
           {is3D ? '3D view' : '2D view'}
         </button>
+        <div className="camera-presets" aria-label="Camera presets">
+          <button type="button" onClick={goToOverview} disabled={!mapReady}>
+            Überblick
+          </button>
+          <button type="button" onClick={goToBuildingView} disabled={!mapReady}>
+            Gebäudeansicht
+          </button>
+          {canReturnToCamera && (
+            <button type="button" className="camera-return" onClick={returnToSavedCamera}>
+              Zurück
+            </button>
+          )}
+        </div>
+
+        <button
+          type="button"
+          className="map-info-button"
+          aria-label={showMapInfo ? 'Close map information' : 'Show map information'}
+          aria-expanded={showMapInfo}
+          aria-controls="map-information"
+          onClick={() => setShowMapInfo((isOpen) => !isOpen)}
+        >
+          <span aria-hidden="true">{showMapInfo ? '×' : 'i'}</span>
+        </button>
+        {showMapInfo && (
+          <aside className="map-info-panel" id="map-information" aria-label="Map information">
+            <h2>Map information</h2>
+            <div className="info-legend">
+              <p><i className="info-swatch sunny" /> Probably sunny</p>
+              <p><i className="info-swatch unknown" /> Unknown</p>
+              <p><i className="info-swatch shaded" /> Not sunny / shade</p>
+            </div>
+            <p className="info-venue-count">
+              {visibleVenues.features.length.toLocaleString('en')} {venueType === 'cafe' ? 'cafés' : 'restaurants'}
+              {' · '}clusters use the majority (otherwise unknown)
+            </p>
+            <div className="info-weather" aria-live="polite">
+              <strong>Weather at pin</strong>
+              <span>{weatherSummary}</span>
+              <small>Click the map to move the pin · nearest hour · Open-Meteo</small>
+              <small>
+                <i
+                  className="weather-swatch"
+                  style={{ backgroundColor: weatherOverlay.color, opacity: weatherOverlay.opacity }}
+                  aria-hidden="true"
+                />
+                Map tint shows cloud/rain; dark areas are building shadows
+              </small>
+            </div>
+            <div className="info-details">
+              <span>3D extrusions from measured height sections</span>
+              <span>Regional cloud forecast · no trees or roof detail</span>
+              <span>Official Berlin WFS · shadow buffer adapts to sun height (250–2,000 m)</span>
+            </div>
+            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
+              © OpenStreetMap contributors · ODbL
+            </a>
+          </aside>
+        )}
 
         <div className="control-card">
           <div className="control-row">
+            <DatePicker value={dateValue} onChange={setDateValue} />
             <label>
-              Date
-              <input type="date" value={dateValue} onChange={(event) => setDateValue(event.target.value)} />
-            </label>
-            <label>
-              Time
+              <span>Time · {formatTime(selectedDate)}</span>
               <input
                 type="range"
                 min="300"
@@ -1269,71 +1530,12 @@ function App() {
               />
             </label>
           </div>
-          <div className="time-summary">
-            <strong>{formatDate(selectedDate)} · {formatTime(selectedDate)}</strong>
-            <div className="sun-values">
-              <span>Altitude {sunAltitude.toFixed(1)}°</span>
-              <span>Azimuth {sunAzimuth.toFixed(0)}°</span>
-            </div>
-          </div>
-          <div className="weather-summary" aria-live="polite">
-            <div>
-              <strong>Weather at pin</strong>
-              <span>{weatherSummary}</span>
-            </div>
-            <small>Click the map to move the pin · nearest hour · Open-Meteo</small>
-            <small>
-              <i
-                className="weather-swatch"
-                style={{ backgroundColor: weatherOverlay.color, opacity: weatherOverlay.opacity }}
-                aria-hidden="true"
-              />
-              Map tint shows cloud/rain; dark areas are building shadows
-            </small>
-          </div>
-          <div className="venue-controls">
-            {venueType === 'cafe' && (
-              <label>
-                <input
-                  type="checkbox"
-                  checked={outdoorSeatingOnly}
-                  onChange={(event) => setOutdoorSeatingOnly(event.target.checked)}
-                />
-                Only confirmed outdoor seating
-              </label>
-            )}
-            <span>{visibleVenues.features.length.toLocaleString('en')} {venueType === 'cafe' ? 'cafés' : 'restaurants'}</span>
-            <small>
-              Yellow = probably sunny · gray = unknown · black = not sunny / shade; clusters use the majority (otherwise gray) ·{' '}
-              <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
-                © OpenStreetMap contributors · ODbL
-              </a>
-            </small>
-          </div>
           <div className="preset-row">
             <button type="button" onClick={setToNow}>Now</button>
             <button type="button" onClick={setToNoon}>Noon</button>
-            <div className="hour-ticks" aria-hidden="true">
-              {[300, 480, 660, 840, 1020, 1200, 1320].map((minute) => (
-                <span key={minute}>
-                  {Math.floor(minute / 60)}:00
-                </span>
-              ))}
-            </div>
-            <datalist id="hour-options">
-              {hourOptions.map((minute) => (
-                <option key={minute} value={minute} />
-              ))}
-            </datalist>
           </div>
         </div>
       </section>
-
-      <footer>
-        <span>3D extrusions from measured height sections</span>
-        <span>Regional cloud forecast · no trees or roof detail</span>
-        <span>Official Berlin WFS · shadow buffer adapts to sun height (250–2,000 m)</span>
-      </footer>
     </main>
   )
 }

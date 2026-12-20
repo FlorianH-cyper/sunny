@@ -2,7 +2,7 @@
 
 Sonneneinstrahlungs-Tracker für Berlin.
 
-Dieser Prototyp zeigt auf einer Karte, wohin die geometrischen Gebäudeschatten zu einem gewählten Datum und einer gewählten Uhrzeit fallen. Die erste Ausbaustufe ist bewusst als 2D-Karte mit Zeitregler umgesetzt.
+Dieser Prototyp zeigt auf einer 2D-/3D-Karte, wohin die geometrischen Gebäudeschatten zu einem gewählten Datum und einer gewählten Uhrzeit fallen.
 
 ## Entwicklungsstart
 
@@ -15,9 +15,13 @@ npm run dev
 
 Die Karte deckt sämtliche 97 amtlichen Berliner Ortsteile ab. Sie startet am hervorgehobenen AOK-Gebäude in der Rosenthaler Straße; alle Berliner Bereiche sind durch Verschieben und Zoomen erreichbar. Die Karte kann bis Zoom 9 herausgezoomt werden; die geneigte 3D-Kameraperspektive und Sonnenanzeige bleiben dabei erhalten. Detaillierte Gebäude-Extrusionen und Schatten werden erst ab Zoom 15,5 geladen, damit beim Stadtüberblick keine großflächigen WFS-Daten oder Schattengeometrien die Performance belasten. Die Ortsteilgrenzen werden als GeoJSON mitgeliefert, Gebäudegrundrisse und Höhen-Teilflächen live aus den Berliner WFS-Diensten geladen. Der frühere AOK-Ausschnitt bleibt als Regressionstest für die Schattenberechnung erhalten.
 
+Die Kartenaktionen bieten einen Berlin-Überblick und eine Gebäudeansicht am aktuellen Kartenausschnitt. Die Gebäudeansicht verwendet Zoom 15,5 – den weitesten Zoom, bei dem Gebäudedetails geladen werden. Ein Klick auf ein Café oder Restaurant fokussiert den Ort; die vorherige Kameraposition kann anschließend mit „Zurück“ wiederhergestellt werden. Alle Ansichten bleiben frei verschieb- und zoombar.
+
 Ein Kartenklick setzt den Wetter-Prüfpunkt. Für diesen Punkt zeigt Open-Meteo stündliche Bewölkung, Niederschlag und direkte Einstrahlung für gestern und die kommenden sieben Tage. Eine dezente Kartenfärbung wird bei Bewölkung stärker und bei Regen bläulicher; die dunklen Flächen bleiben die geometrischen Gebäudeschatten. Wetterdaten sind eine regionale Prognose, keine Garantie für tatsächliche Sonne am markierten Ort. Beim Abruf werden die Koordinaten an Open-Meteo übermittelt.
 
-Cafés (2.611 Einträge) und Restaurants (4.760 Einträge) stammen aus OpenStreetMap-Overpass-Snapshots vom 20.12.2026. Über den Filter im Header wird jeweils eine Kategorie angezeigt; standardmäßig sind Cafés ausgewählt. Cafés mit erfasstem Außenbereich sind zunächst sichtbar; beim Ausschalten von „Only confirmed outdoor seating“ kommen Cafés mit fehlender Angabe hinzu. Bei Restaurants werden fehlende Angaben einbezogen, aber Einträge mit `outdoor_seating=no` immer ausgeschlossen (4.558 Restaurants sichtbar). Die OSM-Daten stehen unter der ODbL; die Kartenansicht verlinkt auf die OpenStreetMap-Attribution.
+Cafés (2.611 Einträge) und Restaurants (4.760 Einträge) stammen aus OpenStreetMap-Overpass-Snapshots vom 20.12.2026. Über den Filter im Header wird jeweils eine Kategorie angezeigt; standardmäßig sind Cafés ausgewählt. Der Filter für bestätigte Außenbestuhlung gilt für Cafés und Restaurants. Wenn er ausgeschaltet wird, kommen Einträge mit fehlender Angabe hinzu; `outdoor_seating=no` bleibt immer ausgeschlossen. Die OSM-Daten stehen unter der ODbL; die OpenStreetMap-Attribution und Kartenlegende sind über das Info-Symbol erreichbar.
+
+Die Karte bietet am unteren Rand nur Datums- und Zeitregler sowie „Now“ und „Noon“. Legende, Anzahl der Orte, Wetter am Karten-Pin und Modellhinweise sind im Info-Bedienfeld zusammengefasst.
 
 Café- und Restaurant-Marker haben drei Zustände: wahrscheinlich sonnig (gelb), unbekannt (grau) und nicht sonnig/Schatten (schwarz). Liegt ein OSM-Punkt innerhalb eines Gebäudes, prüft die App bis zu 16 nahe Außenpunkte in 5 bis 20 m Entfernung; gelb oder schwarz wird nur vergeben, wenn mindestens 70 % der geprüften Punkte denselben Status haben. Diese Umgebungsschätzung ist weder eine bestätigte Gehweg- noch Terrassenposition. Bei kleinen Zoomstufen zeigen Cluster den häufigsten Status; ohne eindeutige Mehrheit bleibt der Cluster grau. Gebäudeschatten werden nur ab Zoom 15,5 für den sichtbaren Ausschnitt berechnet; bei niedrigerem Zoom kann ein sonniger Wetterstatus daher unbekannt bleiben. Ein Klick zeigt die regionale Wetterlage am aktuell gesetzten Karten-Pin und erklärt, ob Außenpunkte für die Schätzung verwendet wurden. OSM enthält keine Terrassenkoordinaten; Bäume, Markisen und lokale Wetterunterschiede sind nicht modelliert. Die Wetterprognose kommt vom aktuell gesetzten Karten-Pin und gilt als regionale Näherung.
 
@@ -49,7 +53,7 @@ Schattenrichtung = Sonnenazimut + 180 Grad
 
 Jede Höhen-Teilfläche wird mit ihrer gemessenen Höhe in Sonnenrichtung verschoben. Die projizierten Flächen pro Teilfläche werden vereinigt und gemeinsam als Schatten dargestellt. Das ist genauer als eine einzige Höhe je Gebäude, bleibt aber ein vereinfachtes 2D-Prismenmodell: Dachschrägen und Höhenverläufe innerhalb einer Teilfläche werden nicht modelliert.
 
-Die Schattenflächen haben eine einheitliche dunkle Darstellung, damit sich Überlappungen nicht weiter verdunkeln. Die MapLibre-Himmelsfarben, Gebäude- und Schattenfarben, Extrusionsbeleuchtung sowie das Nachtoverlay wechseln weich mit der Sonnenhöhe zwischen Nacht, Dämmerung und Tag. Im Header zeigen ein beweglicher Sonnenmarker und die Gradangabe den aktuellen Sonnenstand.
+Die Schattenflächen haben eine einheitliche dunkle Darstellung, damit sich Überlappungen nicht weiter verdunkeln. Die MapLibre-Himmelsfarben, Gebäude- und Schattenfarben, Extrusionsbeleuchtung sowie das Nachtoverlay wechseln weich mit der Sonnenhöhe zwischen Nacht, Dämmerung und Tag. Im Header zeigt ein beweglicher Sonnenmarker den ungefähren Tagesverlauf.
 
 ## Grenzen
 
@@ -61,4 +65,4 @@ Die Karte zeigt geometrische Schatten und eine separate, stündliche Wetterprogn
 - keine genaue Geländehöhe
 - keine Aussage über gefühlte Temperatur oder Aufenthaltsqualität
 
-3D-Darstellung kann später ergänzt werden, ist für den Hauptzweck aber nicht erforderlich.
+Die 3D-Darstellung ergänzt die Schattenkarte um Gebäudevolumen und eine geneigte Perspektive; sie lässt sich für eine flache Kartenansicht abschalten.
