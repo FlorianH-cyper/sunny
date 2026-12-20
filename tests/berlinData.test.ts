@@ -64,7 +64,9 @@ describe('Building data tile cache', () => {
     expect(getDynamicShadowBuffer(45)).toBe(250)
     expect(getDynamicShadowBuffer(5)).toBe(343)
     expect(getDynamicShadowBuffer(1)).toBe(1719)
-    expect(getDynamicShadowBuffer(0)).toBe(2000)
+    expect(getDynamicShadowBuffer(0)).toBe(250)
+    expect(getDynamicShadowBuffer(-5)).toBe(250)
+    expect(getDynamicShadowBuffer(Number.NaN)).toBe(2000)
   })
 
   it('creates stable, covering tiles for repeated viewport bounds', () => {

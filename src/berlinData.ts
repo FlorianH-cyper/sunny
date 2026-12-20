@@ -355,9 +355,10 @@ export type DataTile = {
 }
 
 export function getDynamicShadowBuffer(sunAltitudeDegrees: number): number {
-  if (!Number.isFinite(sunAltitudeDegrees) || sunAltitudeDegrees <= 0) {
+  if (!Number.isFinite(sunAltitudeDegrees)) {
     return MAX_SHADOW_BUFFER_METERS
   }
+  if (sunAltitudeDegrees <= 0) return SHADOW_BUFFER_METERS
   const altitudeRadians = sunAltitudeDegrees * Math.PI / 180
   const geometricBuffer = MAX_BUILDING_HEIGHT_METERS / Math.tan(altitudeRadians)
   return Math.round(Math.min(

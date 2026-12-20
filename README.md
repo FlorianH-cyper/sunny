@@ -34,7 +34,9 @@ Café- und Restaurant-Marker haben drei Zustände: wahrscheinlich sonnig (gelb),
 ## Weiterentwicklung
 
 - Die sichtbaren Gebäudedaten werden in maximal 64 räumlichen 500-m-Kacheln zwischengespeichert; beim erneuten Besuch einer Kachel werden keine neuen WFS-Abfragen gestartet.
-- Bei Sonnenhöhen unter etwa 7 Grad wächst der Schattenpuffer aus der angenommenen maximalen Gebäudehöhe von 30 m. Er ist auf 2.000 m begrenzt, damit tiefer Sonnenstand nicht zu unkontrolliert großen WFS-Abfragen führt.
+- Bei Sonnenhöhen zwischen 0 und etwa 7 Grad wächst der Schattenpuffer aus der angenommenen maximalen Gebäudehöhe von 30 m. Er ist auf 2.000 m begrenzt; nachts bleibt er klein, weil dann keine Gebäudeschatten berechnet werden.
+- Schattengeometrien werden in einem Web Worker berechnet; Viewport- und Zeitänderungen werden gebündelt, damit schnelle Eingaben keine unnötigen WFS-Anfragen erzeugen.
+- `npm test` enthält Performance-Budgets für die Berliner Schatten-Testdaten (1,5 s) und 20.000 Tag/Nacht-Theme-Berechnungen (500 ms). Die Budgets sind großzügig gewählt, um Regressionen abzufangen, ohne normale Laufzeitunterschiede zwischen Geräten zu bestrafen.
 
 ## Funktionsprinzip
 
@@ -47,7 +49,7 @@ Schattenrichtung = Sonnenazimut + 180 Grad
 
 Jede Höhen-Teilfläche wird mit ihrer gemessenen Höhe in Sonnenrichtung verschoben. Die projizierten Flächen pro Teilfläche werden vereinigt und gemeinsam als Schatten dargestellt. Das ist genauer als eine einzige Höhe je Gebäude, bleibt aber ein vereinfachtes 2D-Prismenmodell: Dachschrägen und Höhenverläufe innerhalb einer Teilfläche werden nicht modelliert.
 
-Die Schattenflächen haben eine einheitliche dunkle Darstellung, damit sich Überlappungen nicht weiter verdunkeln. Sobald die Sonne unter dem Horizont steht, dimmt eine zusätzliche Nachtfläche die gesamte Karte. Im Header zeigen ein beweglicher Sonnenmarker und die Gradangabe den aktuellen Sonnenstand.
+Die Schattenflächen haben eine einheitliche dunkle Darstellung, damit sich Überlappungen nicht weiter verdunkeln. Die MapLibre-Himmelsfarben, Gebäude- und Schattenfarben, Extrusionsbeleuchtung sowie das Nachtoverlay wechseln weich mit der Sonnenhöhe zwischen Nacht, Dämmerung und Tag. Im Header zeigen ein beweglicher Sonnenmarker und die Gradangabe den aktuellen Sonnenstand.
 
 ## Grenzen
 

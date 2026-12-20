@@ -29,6 +29,7 @@ import {
   getWeatherOverlay,
   type HourlyWeather,
 } from './weather'
+import { getDayNightTheme } from './dayNight'
 import { filterCafes, filterRestaurants, type OutdoorSeating } from './cafes'
 import {
   createBuildingFootprintLookup,
@@ -208,6 +209,9 @@ function App() {
   const shadowFadeFrame = useRef<number | null>(null)
   const selectedVenuePulseFrame = useRef<number | null>(null)
   const is3DRef = useRef(true)
+  const shadowWorker = useRef<Worker | null>(null)
+  const shadowRequestId = useRef(0)
+  const shadowDataVersion = useRef(0)
   const [dateValue, setDateValue] = useState(() => new Date().toISOString().slice(0, 10))
   const [minuteValue, setMinuteValue] = useState(12 * 60)
   const [weatherLocation, setWeatherLocation] = useState<Position>(MAP_INITIAL_CENTER)
@@ -225,6 +229,10 @@ function App() {
   const [viewportBounds, setViewportBounds] = useState<Bounds | null>(null)
   const [buildings, setBuildings] = useState<Building[]>([])
   const [shadowParts, setShadowParts] = useState<ShadowPart[]>([])
+  const [shadowsGeoJson, setShadowsGeoJson] = useState<ReturnType<typeof makeShadowsGeoJson>>({
+    type: 'FeatureCollection',
+    features: [],
+  })
   const [dataStatus, setDataStatus] = useState<
     'loading-boundary' | 'zoom' | 'loading' | 'ready' | 'too-dense' | 'outside' | 'error'
   >('loading-boundary')
@@ -247,10 +255,6 @@ function App() {
     date.setHours(Math.floor(minuteValue / 60), minuteValue % 60, 0, 0)
     return date
   }, [dateValue, minuteValue])
-  const shadowsGeoJson = useMemo(
-    () => makeShadowsGeoJson(selectedDate, shadowParts),
-    [selectedDate, shadowParts],
-  )
   const shadowLookup = useMemo(
     () => createShadowLookup(shadowsGeoJson.features[0]?.geometry ?? null),
     [shadowsGeoJson],
@@ -281,6 +285,56 @@ function App() {
   }, [selectedDate])
 
   useEffect(() => {
+    const worker = new Worker(new URL('./shadows.worker.ts', import.meta.url), {
+      type: 'module',
+    })
+    shadowWorker.current = worker
+    worker.onmessage = (event: MessageEvent<{
+      id: number
+      geoJson?: ReturnType<typeof makeShadowsGeoJson>
+      error?: string
+    }>) => {
+      if (event.data.id !== shadowRequestId.current) return
+      if (event.data.error) {
+        console.error(new Error(`Shadow calculation failed: ${event.data.error}`))
+        return
+      }
+      if (event.data.geoJson) setShadowsGeoJson(event.data.geoJson)
+    }
+    worker.onerror = (event) => {
+      console.error(new Error(`Shadow worker failed: ${event.message}`))
+    }
+    return () => {
+      worker.terminate()
+      shadowWorker.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    const worker = shadowWorker.current
+    if (!worker) return
+    const version = ++shadowDataVersion.current
+    worker.postMessage({
+      type: 'set-data',
+      version,
+      shadowParts: shadowParts.map(({ height, rings }) => ({ height, rings })),
+    })
+  }, [shadowParts])
+
+  useEffect(() => {
+    const requestId = ++shadowRequestId.current
+    const timeout = window.setTimeout(() => {
+      shadowWorker.current?.postMessage({
+        type: 'calculate',
+        id: requestId,
+        version: shadowDataVersion.current,
+        timestamp: selectedDate.getTime(),
+      })
+    }, 180)
+    return () => window.clearTimeout(timeout)
+  }, [selectedDate, shadowParts])
+
+  useEffect(() => {
     const controller = new AbortController()
     fetchHourlyWeather(weatherRequest.latitude, weatherRequest.longitude, controller.signal)
       .then((forecast) => {
@@ -308,6 +362,10 @@ function App() {
   )
   const sunAltitude = sun.altitude
   const sunAzimuth = sun.azimuth
+  const dayNightTheme = useMemo(
+    () => getDayNightTheme(sunAltitude, sunAzimuth),
+    [sunAltitude, sunAzimuth],
+  )
   const sunAltitudeRef = useRef(sunAltitude)
 
   useEffect(() => {
@@ -338,6 +396,7 @@ function App() {
     let buildingRequest: AbortController | null = null
     let loadedBounds: Bounds | null = null
     let requestId = 0
+    let viewportUpdateTimer: number | null = null
     const boundaryRequest = new AbortController()
 
     const clearBuildings = () => {
@@ -812,14 +871,17 @@ function App() {
           })
 
           mapInstance.on('moveend', () => {
-            const bounds = mapInstance.getBounds()
-            setViewportBounds({
-              west: bounds.getWest(),
-              south: bounds.getSouth(),
-              east: bounds.getEast(),
-              north: bounds.getNorth(),
-            })
-            void loadForViewport()
+            if (viewportUpdateTimer !== null) window.clearTimeout(viewportUpdateTimer)
+            viewportUpdateTimer = window.setTimeout(() => {
+              const bounds = mapInstance.getBounds()
+              setViewportBounds({
+                west: bounds.getWest(),
+                south: bounds.getSouth(),
+                east: bounds.getEast(),
+                north: bounds.getNorth(),
+              })
+              void loadForViewport()
+            }, 220)
           })
           reloadBuildingData.current = () => {
             void loadForViewport()
@@ -838,6 +900,7 @@ function App() {
       cancelled = true
       boundaryRequest.abort()
       buildingRequest?.abort()
+      if (viewportUpdateTimer !== null) window.clearTimeout(viewportUpdateTimer)
       if (shadowFadeFrame.current !== null) cancelAnimationFrame(shadowFadeFrame.current)
       if (selectedVenuePulseFrame.current !== null) cancelAnimationFrame(selectedVenuePulseFrame.current)
       popup.current?.remove()
@@ -880,13 +943,11 @@ function App() {
         shadowFadeFrame.current = requestAnimationFrame(fadeIn)
       }
     }
-    if (currentMap.getLayer('night-overlay')) {
-      currentMap.setPaintProperty('night-overlay', 'fill-opacity', sunAltitude <= 0 ? 0.58 : 0)
-    }
   }, [selectedDate, sunAltitude, buildings, shadowsGeoJson])
 
   useEffect(() => {
-    reloadBuildingData.current?.()
+    const timeout = window.setTimeout(() => reloadBuildingData.current?.(), 280)
+    return () => window.clearTimeout(timeout)
   }, [selectedDate])
 
   useEffect(() => {
@@ -1075,6 +1136,44 @@ function App() {
     currentMap.setPaintProperty('weather-overlay', 'fill-color', weatherOverlay.color)
     currentMap.setPaintProperty('weather-overlay', 'fill-opacity', weatherOverlay.opacity)
   }, [mapReady, weatherOverlay.color, weatherOverlay.opacity])
+
+  useEffect(() => {
+    const currentMap = map.current
+    if (!currentMap || !mapReady) return
+
+    currentMap.setSky({
+      'sky-color': dayNightTheme.skyColor,
+      'horizon-color': dayNightTheme.horizonColor,
+      'fog-color': dayNightTheme.fogColor,
+      'sky-horizon-blend': 0.7,
+      'horizon-fog-blend': 0.75,
+      'sky-color-transition': { duration: 650, delay: 0 },
+      'horizon-color-transition': { duration: 650, delay: 0 },
+      'fog-color-transition': { duration: 650, delay: 0 },
+    })
+    currentMap.setLight({
+      anchor: 'map',
+      position: [1.15, dayNightTheme.lightAzimuth, dayNightTheme.lightPolarAngle],
+      color: dayNightTheme.lightColor,
+      intensity: dayNightTheme.lightIntensity,
+      'position-transition': { duration: 650, delay: 0 },
+      'color-transition': { duration: 650, delay: 0 },
+      'intensity-transition': { duration: 650, delay: 0 },
+    })
+
+    const buildingFill: ['case', ['boolean', ['get', 'focus'], false], string, string] = [
+      'case',
+      ['boolean', ['get', 'focus'], false],
+      dayNightTheme.focusBuildingColor,
+      dayNightTheme.buildingColor,
+    ]
+    currentMap.setPaintProperty('buildings', 'fill-color', buildingFill)
+    currentMap.setPaintProperty('buildings-3d', 'fill-extrusion-color', buildingFill)
+    currentMap.setPaintProperty('building-shadows', 'fill-color', dayNightTheme.shadowColor)
+    currentMap.setPaintProperty('building-shadows-glow', 'line-color', dayNightTheme.horizonColor)
+    currentMap.setPaintProperty('night-overlay', 'fill-color', dayNightTheme.skyColor)
+    currentMap.setPaintProperty('night-overlay', 'fill-opacity', dayNightTheme.nightOverlayOpacity)
+  }, [dayNightTheme, mapReady])
 
   return (
     <main className="app-shell">

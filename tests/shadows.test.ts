@@ -39,4 +39,12 @@ describe('makeShadowsGeoJson', () => {
     expect(geometry.coordinates).toHaveLength(shadowParts.length)
     expect(geometry.coordinates.flat(3).every(Number.isFinite)).toBe(true)
   })
+
+  it('keeps bundled Berlin shadow generation under its 1.5 s performance budget', () => {
+    const startedAt = performance.now()
+    const shadows = makeShadowsGeoJson(new Date('2026-12-05T07:15:00.000Z'), getShadowParts())
+
+    expect(shadows.features).toHaveLength(1)
+    expect(performance.now() - startedAt).toBeLessThan(1500)
+  })
 })
