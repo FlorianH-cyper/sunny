@@ -24,6 +24,12 @@ describe('day/night map theme', () => {
     expect(theme.lightIntensity).toBeGreaterThanOrEqual(0.22)
     expect(theme.lightIntensity).toBeLessThanOrEqual(0.9)
   })
+
+  it('maps SunCalc azimuth to the map light compass', () => {
+    expect(getDayNightTheme(Math.PI / 4, -Math.PI / 2).lightAzimuth).toBeCloseTo(90)
+    expect(getDayNightTheme(Math.PI / 4, 0).lightAzimuth).toBeCloseTo(180)
+    expect(getDayNightTheme(Math.PI / 4, Math.PI / 2).lightAzimuth).toBeCloseTo(270)
+  })
 })
 
 describe('day/night theme performance budget', () => {

@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { FeatureCollection } from 'geojson'
-import { makeShadowsGeoJson, type Position, type ShadowGeometry } from '../src/shadows'
+import {
+  getShadowBearingDegrees,
+  makeShadowsGeoJson,
+  type Position,
+  type ShadowGeometry,
+} from '../src/shadows'
 
 const heightData = JSON.parse(
   readFileSync(new URL('../public/data/berlin-building-heights.geojson', import.meta.url), 'utf8'),
@@ -28,6 +33,12 @@ function getShadowParts(): ShadowGeometry[] {
 }
 
 describe('makeShadowsGeoJson', () => {
+  it('uses the opposite compass direction for shadows', () => {
+    expect(getShadowBearingDegrees(-Math.PI / 2)).toBeCloseTo(270)
+    expect(getShadowBearingDegrees(0)).toBeCloseTo(0)
+    expect(getShadowBearingDegrees(Math.PI / 2)).toBeCloseTo(90)
+  })
+
   it('keeps winter sunrise shadows separate for the Berlin height dataset', () => {
     const shadowParts = getShadowParts()
     const shadows = makeShadowsGeoJson(new Date('2026-12-05T07:15:00.000Z'), shadowParts)

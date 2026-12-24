@@ -19,6 +19,10 @@ function degrees(radiansValue: number) {
   return radiansValue * 180 / Math.PI
 }
 
+export function getShadowBearingDegrees(sunAzimuthRadians: number) {
+  return (degrees(sunAzimuthRadians) + 360) % 360
+}
+
 function movePoint(point: Position, bearingDegrees: number, distanceMeters: number): Position {
   const earthRadius = 6378137
   const latitude = radians(point[1])
@@ -45,7 +49,7 @@ export function makeShadowsGeoJson(
   const position = SunCalc.getPosition(date, MAP_FOCUS[1], MAP_FOCUS[0])
   if (position.altitude <= 0) return { type: 'FeatureCollection', features: [] }
 
-  const shadowBearing = (position.azimuth + 180) % 360
+  const shadowBearing = getShadowBearingDegrees(position.azimuth)
   const shadowPolygons: ClippingPolygon[] = []
 
   for (const part of shadowParts) {

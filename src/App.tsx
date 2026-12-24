@@ -383,7 +383,7 @@ function App() {
   const shadowWorker = useRef<Worker | null>(null)
   const shadowRequestId = useRef(0)
   const shadowDataVersion = useRef(0)
-  const [dateValue, setDateValue] = useState(() => new Date().toISOString().slice(0, 10))
+  const [dateValue, setDateValue] = useState(() => dateToValue(new Date()))
   const [minuteValue, setMinuteValue] = useState(12 * 60)
   const [weatherLocation, setWeatherLocation] = useState<Position>(MAP_INITIAL_CENTER)
   const [mapReady, setMapReady] = useState(false)
@@ -1214,7 +1214,7 @@ function App() {
 
   function setToNow() {
     const now = new Date()
-    setDateValue(now.toISOString().slice(0, 10))
+    setDateValue(dateToValue(now))
     setMinuteValue(now.getHours() * 60 + Math.round(now.getMinutes() / 15) * 15)
   }
 

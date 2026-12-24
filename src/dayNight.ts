@@ -53,6 +53,7 @@ function blendColor(night: string, day: string, amount: number) {
 
 export function getDayNightTheme(sunAltitudeRadians: number, sunAzimuthRadians: number): DayNightTheme {
   const sunAltitudeDegrees = sunAltitudeRadians * 180 / Math.PI
+  const sunAzimuthDegrees = sunAzimuthRadians * 180 / Math.PI
   const daylight = smoothstep(clamp((sunAltitudeDegrees + 8) / 16, 0, 1))
   const blend = (night: string, day: string) => blendColor(night, day, daylight)
 
@@ -65,7 +66,7 @@ export function getDayNightTheme(sunAltitudeRadians: number, sunAzimuthRadians: 
     shadowColor: blend(NIGHT_COLORS.shadow, DAY_COLORS.shadow),
     lightColor: blend(NIGHT_COLORS.light, DAY_COLORS.light),
     lightIntensity: 0.22 + daylight * 0.68,
-    lightAzimuth: (sunAzimuthRadians * 180 / Math.PI + 360) % 360,
+    lightAzimuth: (sunAzimuthDegrees + 180 + 360) % 360,
     lightPolarAngle: clamp(90 - sunAltitudeDegrees, 20, 85),
     nightOverlayOpacity: (1 - daylight) * 0.55,
   }
