@@ -253,7 +253,7 @@ function positionInBounds(position: Position, bounds: Bounds) {
 }
 
 function formatTime(date: Date) {
-  return new Intl.DateTimeFormat('de-DE', {
+  return new Intl.DateTimeFormat('en-GB', {
     hour: '2-digit',
     minute: '2-digit',
   }).format(date)
@@ -409,6 +409,7 @@ function App() {
   const [dataStatus, setDataStatus] = useState<
     'loading-boundary' | 'zoom' | 'loading' | 'ready' | 'too-dense' | 'outside' | 'error'
   >('loading-boundary')
+  const [shadowStatus, setShadowStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const buildingsRef = useRef<Building[]>([])
   const shadowPartsRef = useRef<ShadowPart[]>([])
   const buildingDataCache = useRef(new BuildingDataCache())
@@ -557,12 +558,17 @@ function App() {
       if (event.data.id !== shadowRequestId.current) return
       if (event.data.error) {
         console.error(new Error(`Shadow calculation failed: ${event.data.error}`))
+        setShadowStatus('error')
         return
       }
-      if (event.data.geoJson) setShadowsGeoJson(event.data.geoJson)
+      if (event.data.geoJson) {
+        setShadowsGeoJson(event.data.geoJson)
+        setShadowStatus('ready')
+      }
     }
     worker.onerror = (event) => {
       console.error(new Error(`Shadow worker failed: ${event.message}`))
+      setShadowStatus('error')
     }
     return () => {
       worker.terminate()
@@ -584,6 +590,7 @@ function App() {
   useEffect(() => {
     const requestId = ++shadowRequestId.current
     const timeout = window.setTimeout(() => {
+      setShadowStatus('loading')
       shadowWorker.current?.postMessage({
         type: 'calculate',
         id: requestId,
@@ -678,7 +685,7 @@ function App() {
           fetch('/data/berlin-restaurants.geojson', { signal: boundaryRequest.signal }),
         ])
         if (!boundaryResponse.ok) {
-          throw new Error(`Ortsteil boundaries could not be loaded (${boundaryResponse.status})`)
+          throw new Error(`District boundaries could not be loaded (${boundaryResponse.status})`)
         }
         if (!cafesResponse.ok) {
           throw new Error(`OpenStreetMap café data could not be loaded (${cafesResponse.status})`)
@@ -708,7 +715,7 @@ function App() {
                 type: 'raster',
                 tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
                 tileSize: 256,
-                attribution: '&copy; OpenStreetMap-Mitwirkende',
+                attribution: '&copy; OpenStreetMap contributors',
               },
             },
             layers: [
@@ -1231,6 +1238,14 @@ function App() {
     outside: 'Outside Berlin coverage',
     error: 'Building data unavailable',
   }[dataStatus]
+  const visibleMapStatus = dataStatus === 'ready' && shadowStatus === 'loading'
+    ? 'Calculating building shadows…'
+    : dataStatus === 'ready' && shadowStatus === 'error'
+      ? 'Shadow calculation failed'
+      : mapStatus
+  const isMapStatusLoading = dataStatus === 'loading-boundary' ||
+    dataStatus === 'loading' ||
+    (dataStatus === 'ready' && shadowStatus === 'loading')
   const weatherAtSelectedTime = getWeatherForHour(
     weatherResult?.key === weatherRequestKey ? weatherResult.forecast : [],
     dateValue,
@@ -1432,7 +1447,13 @@ function App() {
       <header className="topbar">
         <div className="brand">
           <h1>Sunny</h1>
-          <p className="map-status" aria-live="polite">{mapStatus}</p>
+          <p
+            className={`map-status${isMapStatusLoading ? ' is-loading' : ''}`}
+            aria-live="polite"
+            aria-busy={isMapStatusLoading}
+          >
+            <span>{visibleMapStatus}</span>
+          </p>
         </div>
         <div className="header-filters">
         <label className="venue-type-filter">
@@ -1522,14 +1543,14 @@ function App() {
         </button>
         <div className="camera-presets" aria-label="Camera presets">
           <button type="button" onClick={goToOverview} disabled={!mapReady}>
-            Überblick
+            Overview
           </button>
           <button type="button" onClick={goToBuildingView} disabled={!mapReady}>
-            Gebäudeansicht
+            Building view
           </button>
           {canReturnToCamera && (
             <button type="button" className="camera-return" onClick={returnToSavedCamera}>
-              Zurück
+              Back
             </button>
           )}
         </div>

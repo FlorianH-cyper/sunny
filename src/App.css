@@ -80,6 +80,9 @@
 }
 
 .map-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   overflow: hidden;
   max-width: min(250px, 32vw);
   margin: 4px 0 0;
@@ -88,6 +91,29 @@
   line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.map-status > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.map-status.is-loading::before {
+  flex: 0 0 10px;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid rgba(119, 112, 100, 0.3);
+  border-top-color: #d09a35;
+  border-radius: 50%;
+  content: '';
+  animation: map-status-spin 700ms linear infinite;
+}
+
+@keyframes map-status-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .header-sun-weather {

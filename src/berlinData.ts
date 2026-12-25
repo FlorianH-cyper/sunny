@@ -200,7 +200,7 @@ function loadDataFromFeatures(footprints: WfsFeature[], heights: WfsFeature[]): 
       const houseNumber = heightPart?.houseNumber
       const fallbackName = streetName
         ? `${streetName}${houseNumber ? ` ${houseNumber}` : ''}`
-        : String(feature.properties?.bezbat || 'Berliner Gebäude')
+        : String(feature.properties?.bezbat || 'Berlin building')
       return {
         id: `${featureId}:${index}`,
         name: focus
@@ -446,7 +446,7 @@ export function getGeoJsonBounds(collection: FeatureCollection): Bounds {
     if (feature.geometry) visitGeometry(feature.geometry)
   })
   if (![bounds.west, bounds.south, bounds.east, bounds.north].every(Number.isFinite)) {
-    throw new Error('Ortsteil boundaries did not contain usable coordinates')
+    throw new Error('District boundaries did not contain usable coordinates')
   }
   return bounds
 }

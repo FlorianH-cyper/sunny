@@ -1,10 +1,10 @@
 # sunny
 
-Sonneneinstrahlungs-Tracker für Berlin.
+A sunlight tracker for Berlin.
 
-Dieser Prototyp zeigt auf einer 2D-/3D-Karte, wohin die geometrischen Gebäudeschatten zu einem gewählten Datum und einer gewählten Uhrzeit fallen.
+This prototype shows where geometric building shadows fall on a 2D/3D map for a selected date and time.
 
-## Entwicklungsstart
+## Getting started
 
 ```bash
 nvm use 26
@@ -13,56 +13,56 @@ npm test
 npm run dev
 ```
 
-Die Karte deckt sämtliche 97 amtlichen Berliner Ortsteile ab. Sie startet am hervorgehobenen AOK-Gebäude in der Rosenthaler Straße; alle Berliner Bereiche sind durch Verschieben und Zoomen erreichbar. Die Karte kann bis Zoom 9 herausgezoomt werden; die geneigte 3D-Kameraperspektive und Sonnenanzeige bleiben dabei erhalten. Detaillierte Gebäude-Extrusionen und Schatten werden erst ab Zoom 15,5 geladen, damit beim Stadtüberblick keine großflächigen WFS-Daten oder Schattengeometrien die Performance belasten. Die Ortsteilgrenzen werden als GeoJSON mitgeliefert, Gebäudegrundrisse und Höhen-Teilflächen live aus den Berliner WFS-Diensten geladen. Der frühere AOK-Ausschnitt bleibt als Regressionstest für die Schattenberechnung erhalten.
+The map covers all 97 official Berlin districts. It starts at the highlighted AOK building on Rosenthaler Straße; pan and zoom to explore anywhere in Berlin. You can zoom out to level 9 while retaining the tilted 3D camera and sun indicator. Detailed building extrusions and shadows load only from zoom 15.5, so city-wide views do not require large WFS requests or shadow geometries. District boundaries are bundled as GeoJSON; building footprints and height sections are fetched live from Berlin WFS services. The previous AOK-area sample remains as a regression test for shadow calculations.
 
-Die Kartenaktionen bieten einen Berlin-Überblick und eine Gebäudeansicht am aktuellen Kartenausschnitt. Die Gebäudeansicht verwendet Zoom 15,5 – den weitesten Zoom, bei dem Gebäudedetails geladen werden. Ein Klick auf ein Café oder Restaurant fokussiert den Ort; die vorherige Kameraposition kann anschließend mit „Zurück“ wiederhergestellt werden. Alle Ansichten bleiben frei verschieb- und zoombar.
+Map actions provide a Berlin overview and a building view of the current map area. Building view uses zoom 15.5, the furthest zoom at which building details load. Clicking a café or restaurant focuses it; use “Back” to return to the previous camera position. All views remain freely pannable and zoomable.
 
-Ein Kartenklick setzt den Wetter-Prüfpunkt. Für diesen Punkt zeigt Open-Meteo stündliche Bewölkung, Niederschlag und direkte Einstrahlung für gestern und die kommenden sieben Tage. Eine dezente Kartenfärbung wird bei Bewölkung stärker und bei Regen bläulicher; die dunklen Flächen bleiben die geometrischen Gebäudeschatten. Wetterdaten sind eine regionale Prognose, keine Garantie für tatsächliche Sonne am markierten Ort. Beim Abruf werden die Koordinaten an Open-Meteo übermittelt.
+Click the map to place the weather pin. Open-Meteo provides hourly cloud cover, precipitation, and direct radiation for this location, from yesterday through the next seven days. The map tint strengthens with cloud cover and turns bluer in rain; dark areas remain geometric building shadows. Weather data is a regional forecast, not a guarantee of actual sunshine at the selected location. The pin coordinates are sent to Open-Meteo when requesting the forecast.
 
-Cafés (2.611 Einträge) und Restaurants (4.760 Einträge) stammen aus OpenStreetMap-Overpass-Snapshots vom 20.12.2026. Über den Filter im Header wird jeweils eine Kategorie angezeigt; standardmäßig sind Cafés ausgewählt. Der Filter für bestätigte Außenbestuhlung gilt für Cafés und Restaurants. Wenn er ausgeschaltet wird, kommen Einträge mit fehlender Angabe hinzu; `outdoor_seating=no` bleibt immer ausgeschlossen. Die OSM-Daten stehen unter der ODbL; die OpenStreetMap-Attribution und Kartenlegende sind über das Info-Symbol erreichbar.
+Cafés (2,611 entries) and restaurants (4,760 entries) come from OpenStreetMap Overpass snapshots dated 2026-12-20. Use the header filter to choose a category; cafés are selected by default. The confirmed outdoor-seating filter applies to both categories. When disabled, entries with missing seating information are included; `outdoor_seating=no` is always excluded. OSM data is available under the ODbL. OpenStreetMap attribution and the map legend are available from the information button.
 
-Die Karte bietet am unteren Rand nur Datums- und Zeitregler sowie „Now“ und „Noon“. Legende, Anzahl der Orte, Wetter am Karten-Pin und Modellhinweise sind im Info-Bedienfeld zusammengefasst.
+The bottom control card contains only the date and time controls, plus “Now” and “Noon”. The legend, venue count, weather at the map pin, and model notes are grouped in the information panel.
 
-Café- und Restaurant-Marker haben drei Zustände: wahrscheinlich sonnig (gelb), unbekannt (grau) und nicht sonnig/Schatten (schwarz). Liegt ein OSM-Punkt innerhalb eines Gebäudes, prüft die App bis zu 16 nahe Außenpunkte in 5 bis 20 m Entfernung; gelb oder schwarz wird nur vergeben, wenn mindestens 70 % der geprüften Punkte denselben Status haben. Diese Umgebungsschätzung ist weder eine bestätigte Gehweg- noch Terrassenposition. Bei kleinen Zoomstufen zeigen Cluster den häufigsten Status; ohne eindeutige Mehrheit bleibt der Cluster grau. Gebäudeschatten werden nur ab Zoom 15,5 für den sichtbaren Ausschnitt berechnet; bei niedrigerem Zoom kann ein sonniger Wetterstatus daher unbekannt bleiben. Ein Klick zeigt die regionale Wetterlage am aktuell gesetzten Karten-Pin und erklärt, ob Außenpunkte für die Schätzung verwendet wurden. OSM enthält keine Terrassenkoordinaten; Bäume, Markisen und lokale Wetterunterschiede sind nicht modelliert. Die Wetterprognose kommt vom aktuell gesetzten Karten-Pin und gilt als regionale Näherung.
+Café and restaurant markers have three states: probably sunny (yellow), unknown (gray), and not sunny/shade (black). If an OSM point falls inside a building, the app checks up to 16 nearby outdoor points, 5 to 20 m away; it assigns sunny or shaded only when at least 70% of the sampled points agree. This nearby-area estimate does not confirm the location of a sidewalk seat or terrace. At low zoom levels, clusters show the most common status; clusters without a clear majority remain gray. Building shadows are calculated only from zoom 15.5 for the visible area; at lower zoom, a sunny weather status may therefore remain unknown. Clicking a venue shows regional weather at the current map pin and indicates whether nearby outdoor points were used for the estimate. OSM does not include terrace coordinates; trees, awnings, and local weather variations are not modeled. The forecast comes from the current map pin and is only a regional approximation.
 
-## Datenabdeckung
+## Data coverage
 
-- Ortsteilgrenzen: [ALKIS Berlin Ortsteile](https://gdi.berlin.de/services/wfs/alkis_ortsteile), Layer `alkis_ortsteile:ortsteile`
-- Gebäudegrundrisse: [ALKIS Gebäude](https://gdi.berlin.de/services/wfs/alkis_gebaeude), Layer `alkis_gebaeude:gebaeude`
-- Höhen-Teilflächen: [Umweltatlas Gebäudehöhen](https://gdi.berlin.de/services/wfs/ua_gebaeudehoehen), Layer `ua_gebaeudehoehen:gebaeudehoehen`
-- Die WFS-Daten werden nur für den sichtbaren Kartenausschnitt angefordert, erweitert um einen dynamischen Schattenpuffer (mindestens 250 m, höchstens 2.000 m). Dadurch muss der Browser nicht zehntausende Gebäude auf einmal laden.
-- Ab einem Kartenzoom von 15,5 werden Daten geladen. Ausschnitte mit mehr als 5.000 Treffern erfordern weiteres Hineinzoomen, damit die Berechnung responsiv bleibt.
-- Bei sehr niedrigem Sonnenstand können Schatten länger als der begrenzte Datenpuffer sein; dann können außerhalb des Datenpuffers liegende Gebäude fehlen.
-- Die amtlichen Höhenattribute kennzeichnen Dachhöhen aus Laserscan-Daten und Geländehöhen aus der Verschneidung mit dem DGM10. Die Daten sind unter der [Datenlizenz Deutschland – Zero 2.0](https://www.govdata.de/dl-de/zero-2-0) veröffentlicht.
+- District boundaries: [ALKIS Berlin districts](https://gdi.berlin.de/services/wfs/alkis_ortsteile), layer `alkis_ortsteile:ortsteile`
+- Building footprints: [ALKIS buildings](https://gdi.berlin.de/services/wfs/alkis_gebaeude), layer `alkis_gebaeude:gebaeude`
+- Height sections: [Environmental Atlas building heights](https://gdi.berlin.de/services/wfs/ua_gebaeudehoehen), layer `ua_gebaeudehoehen:gebaeudehoehen`
+- WFS data is requested only for the visible map area, expanded by a dynamic shadow buffer (at least 250 m, at most 2,000 m). This avoids loading tens of thousands of buildings in the browser at once.
+- Data loads from map zoom 15.5. Areas with more than 5,000 results require further zooming to keep calculations responsive.
+- At very low sun angles, shadows can extend beyond the capped data buffer; buildings outside that buffer may be missing.
+- Official height attributes represent roof heights from laser scans and terrain heights derived from the DGM10 terrain model. The data is published under the [Data Licence Germany – Zero 2.0](https://www.govdata.de/dl-de/zero-2-0).
 
-## Weiterentwicklung
+## Implementation notes
 
-- Die sichtbaren Gebäudedaten werden in maximal 64 räumlichen 500-m-Kacheln zwischengespeichert; beim erneuten Besuch einer Kachel werden keine neuen WFS-Abfragen gestartet.
-- Bei Sonnenhöhen zwischen 0 und etwa 7 Grad wächst der Schattenpuffer aus der angenommenen maximalen Gebäudehöhe von 30 m. Er ist auf 2.000 m begrenzt; nachts bleibt er klein, weil dann keine Gebäudeschatten berechnet werden.
-- Schattengeometrien werden in einem Web Worker berechnet; Viewport- und Zeitänderungen werden gebündelt, damit schnelle Eingaben keine unnötigen WFS-Anfragen erzeugen.
-- `npm test` enthält Performance-Budgets für die Berliner Schatten-Testdaten (1,5 s) und 20.000 Tag/Nacht-Theme-Berechnungen (500 ms). Die Budgets sind großzügig gewählt, um Regressionen abzufangen, ohne normale Laufzeitunterschiede zwischen Geräten zu bestrafen.
+- Visible building data is cached in up to 64 spatial 500 m tiles; revisiting a tile does not start new WFS requests.
+- Between sun altitudes of 0 and about 7 degrees, the shadow buffer grows based on an assumed maximum building height of 30 m. It is capped at 2,000 m and stays small at night, when building shadows are not calculated.
+- Shadow geometries are calculated in a Web Worker. Viewport and time changes are batched to avoid unnecessary WFS requests. The map status distinguishes loading building data from calculating shadows; below the minimum zoom it prompts you to zoom in instead.
+- `npm test` includes performance budgets for the Berlin shadow test data (1.5 s) and 20,000 day/night theme calculations (500 ms). The budgets are intentionally generous to catch regressions without penalizing normal device-to-device runtime differences.
 
-## Funktionsprinzip
+## How it works
 
-Für jedes Gebäude werden der Sonnenstand mit SunCalc und die Schattenlänge aus Höhe und Sonnenhöhe berechnet:
+For each building, the sun position is calculated with SunCalc and shadow length is derived from building height and sun altitude:
 
 ```text
-Schattenlänge = Gebäudehöhe / tan(Sonnenhöhe)
-Schattenrichtung = Sonnenazimut + 180 Grad
+Shadow length = building height / tan(sun altitude)
+Shadow direction = sun azimuth + 180 degrees
 ```
 
-Jede Höhen-Teilfläche wird mit ihrer gemessenen Höhe in Sonnenrichtung verschoben. Die projizierten Flächen pro Teilfläche werden vereinigt und gemeinsam als Schatten dargestellt. Das ist genauer als eine einzige Höhe je Gebäude, bleibt aber ein vereinfachtes 2D-Prismenmodell: Dachschrägen und Höhenverläufe innerhalb einer Teilfläche werden nicht modelliert.
+Each height section is shifted in the direction of the sun by its measured height. The projected areas are unioned and rendered together as a shadow. This is more accurate than using a single height per building, but remains a simplified 2D prism model: roof slopes and height variations within a section are not modeled.
 
-Die Schattenflächen haben eine einheitliche dunkle Darstellung, damit sich Überlappungen nicht weiter verdunkeln. Die MapLibre-Himmelsfarben, Gebäude- und Schattenfarben, Extrusionsbeleuchtung sowie das Nachtoverlay wechseln weich mit der Sonnenhöhe zwischen Nacht, Dämmerung und Tag. Im Header zeigt ein beweglicher Sonnenmarker den ungefähren Tagesverlauf.
+Shadows use a uniform dark appearance so overlapping areas do not become darker. MapLibre sky, building and shadow colors, extrusion lighting, and the night overlay transition smoothly between night, twilight, and day as the sun altitude changes. A moving sun marker in the header shows the approximate path through the day.
 
-## Grenzen
+## Limitations
 
-Die Karte zeigt geometrische Schatten und eine separate, stündliche Wetterprognose:
+The map shows geometric shadows and a separate hourly weather forecast:
 
-- Wetterdaten sind eine regionale Prognose, keine Garantie für tatsächliche Sonne am markierten Ort
-- Bei Café-Punkten im Gebäude basiert der Status auf nahen Außenpunkten, nicht auf einer bekannten Terrasse oder Gehwegfläche; Bäume, Markisen und lokale Wetterunterschiede sind nicht modelliert
-- keine Baumkronen oder Balkone
-- keine genaue Geländehöhe
-- keine Aussage über gefühlte Temperatur oder Aufenthaltsqualität
+- Weather data is a regional forecast, not a guarantee of actual sunshine at the selected location.
+- For café points inside buildings, the status is based on nearby outdoor points, not on a known terrace or sidewalk location; trees, awnings, and local weather variations are not modeled.
+- Tree canopies and balconies are not included.
+- Terrain elevation is not modeled precisely.
+- The app does not estimate perceived temperature or comfort.
 
-Die 3D-Darstellung ergänzt die Schattenkarte um Gebäudevolumen und eine geneigte Perspektive; sie lässt sich für eine flache Kartenansicht abschalten.
+The 3D view adds building volumes and a tilted perspective to the shadow map; it can be switched off for a flat map view.
